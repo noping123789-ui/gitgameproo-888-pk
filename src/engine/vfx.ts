@@ -1108,15 +1108,15 @@ export class VfxSystem {
     this.quality = q;
     const base =
       q === 'low'
-        ? 220
+        ? 320
         : q === 'medium'
-          ? 420
+          ? 640
           : q === 'high'
-            ? 640
+            ? 950
             : q === 'ultra'
-              ? 1000
+              ? 1200
               : MAX_PARTICLES;
-    this.activeParticleBudget = this.isSoftwareGl ? Math.min(base, 420) : base;
+    this.activeParticleBudget = this.isSoftwareGl ? Math.min(base, 540) : base;
   }
 
   public setEnvironmentImpactCallback(cb: (x: number, y: number, z: number, radius: number) => void) {
@@ -1890,8 +1890,8 @@ export class VfxSystem {
     const camPos = cameraPos || this._fallbackCam;
     const vfxScale = getVfxIntensity();
 
-    // 0. Ambient Floating Spirit Embers (updated every 3rd frame for low CPU overhead)
-    this.ambientFrameSkip = (this.ambientFrameSkip + 1) % 3;
+    // 0. Ambient Floating Spirit Embers (updated every 2nd frame for low CPU overhead)
+    this.ambientFrameSkip = (this.ambientFrameSkip + 1) & 1;
     if (this.ambientFrameSkip === 0) {
       for (let i = 0; i < AMBIENT_EMBERS; i++) {
         const s = this.ambientSeeds[i];
@@ -1909,8 +1909,7 @@ export class VfxSystem {
     // 1. Update Instanced Particles
     let anyParticle = false;
     let activeCount = 0;
-    const loopLimit = Math.min(MAX_PARTICLES, Math.max(this.activeParticleBudget, 680));
-    for (let i = 0; i < loopLimit; i++) {
+    for (let i = 0; i < MAX_PARTICLES; i++) {
       const p = this.particles[i];
       if (!p.active) continue;
       anyParticle = true;

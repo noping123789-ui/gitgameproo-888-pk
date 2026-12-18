@@ -59,20 +59,11 @@ export interface EnemyEntity {
 }
 
 export interface EnemyCallbacks {
-  onDamagePlayer: (amount: number, knockDir: THREE.Vector3, attackerIsBoss?: boolean) => void;
+  onDamagePlayer: (amount: number, knockDir: THREE.Vector3) => void;
   onEnemyKilled: (enemy: EnemyEntity) => void;
   onPlaySfx: (kind: AudioKind, worldPos?: THREE.Vector3) => void;
   onBossAudio?: (stage: BossAudioStage, kind: EnemyKind, isBoss: boolean, worldPos: THREE.Vector3) => void;
   onBossPhaseChange?: (boss: BossDefinition, phase: 1 | 2 | 3) => void;
-}
-
-export function getEnemyHeadHeight(e: EnemyEntity): number {
-  if (e.kind === 'boss' && e.bossRig) {
-    return e.bossRig.headHeightLocal * e.bossRig.root.scale.y;
-  }
-  if (e.kind === 'golem') return 4.2;
-  if (e.kind === 'wraith') return 3.6;
-  return 1.9;
 }
 
 export class EnemyManager {
@@ -193,10 +184,10 @@ export class EnemyManager {
       maxHp: bossDef.maxHp,
       attackDamage: bossDef.attackDamage,
       defense: bossDef.defense,
-      moveSpeed: Math.max(10.8, bossDef.moveSpeed),
-      aggroRange: Math.max(85, bossDef.aggroRange),
-      attackRange: Math.max(bossDef.attackRange * 1.85, 11.5),
-      radius: Math.max(5.5, bossDef.anatomy.widthMeters * 0.65),
+      moveSpeed: bossDef.moveSpeed,
+      aggroRange: bossDef.aggroRange,
+      attackRange: Math.max(bossDef.attackRange * 1.45, 7.5),
+      radius: Math.max(3.6, bossDef.anatomy.widthMeters * 0.52),
       spawnPos: new THREE.Vector3(x, y, z),
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
@@ -310,26 +301,25 @@ export class EnemyManager {
     }
 
     const y = this.terrain.getHeightAt(x, z);
-    root.scale.setScalar(1.75);
     root.position.set(x, y, z);
     this.group.add(root);
 
     this.enemies.push({
       id,
       kind: 'wolf',
-      name: 'Sói Hoang Khổng Lồ',
+      name: 'Sói Hoang Rừng Ngọc',
       root,
       bodyGroup,
       limbs,
       coreMat,
-      hp: 55000,
-      maxHp: 55000,
-      attackDamage: 88,
+      hp: 550,
+      maxHp: 550,
+      attackDamage: 24,
       defense: 5,
-      moveSpeed: 11.2,
-      aggroRange: 26,
-      attackRange: 3.8,
-      radius: 1.55,
+      moveSpeed: 6.2,
+      aggroRange: 17,
+      attackRange: 2.3,
+      radius: 0.85,
       spawnPos: new THREE.Vector3(x, y, z),
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
@@ -408,26 +398,25 @@ export class EnemyManager {
     bodyGroup.add(armL, armR, legL, legR);
 
     const y = this.terrain.getHeightAt(x, z);
-    root.scale.setScalar(1.85);
     root.position.set(x, y, z);
     this.group.add(root);
 
     this.enemies.push({
       id,
       kind: 'golem',
-      name: 'Cự Nhân Hắc Diện Thạch',
+      name: 'Vệ Binh Hắc Diện Thạch',
       root,
       bodyGroup,
       limbs: [legL, legR, armL, armR],
       coreMat,
-      hp: 120000,
-      maxHp: 120000,
-      attackDamage: 145,
+      hp: 1200,
+      maxHp: 1200,
+      attackDamage: 38,
       defense: 14,
-      moveSpeed: 7.8,
-      aggroRange: 28,
-      attackRange: 4.8,
-      radius: 2.4,
+      moveSpeed: 3.4,
+      aggroRange: 18,
+      attackRange: 3.0,
+      radius: 1.35,
       spawnPos: new THREE.Vector3(x, y, z),
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
@@ -488,27 +477,26 @@ export class EnemyManager {
     bodyGroup.add(weaponPivot);
 
     const y = this.terrain.getHeightAt(x, z);
-    root.scale.setScalar(1.75);
     root.position.set(x, y, z);
     this.group.add(root);
 
     this.enemies.push({
       id,
       kind: 'wraith',
-      name: 'Bóng Ma Hư Không Khổng Lồ',
+      name: 'Bóng Ma Hư Không',
       root,
       bodyGroup,
       limbs: [robe],
       weaponPivot,
       coreMat,
-      hp: 82000,
-      maxHp: 82000,
-      attackDamage: 112,
+      hp: 820,
+      maxHp: 820,
+      attackDamage: 30,
       defense: 8,
-      moveSpeed: 9.4,
-      aggroRange: 30,
-      attackRange: 11.5,
-      radius: 1.65,
+      moveSpeed: 4.8,
+      aggroRange: 21,
+      attackRange: 9.5,
+      radius: 0.9,
       spawnPos: new THREE.Vector3(x, y, z),
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
@@ -840,19 +828,9 @@ export class EnemyManager {
             cb.onBossAudio?.('attack', e.kind, e.kind === 'boss', e.pos);
           }
         } else {
-          const spd = e.moveSpeed * speedMult * (e.kind === 'boss' ? 1.25 : 1.0);
-          const dirX = dx / Math.max(0.01, distToPlayer);
-          const dirZ = dz / Math.max(0.01, distToPlayer);
-          e.pos.x += dirX * spd * dt;
-          e.pos.z += dirZ * spd * dt;
-          // High-speed colossal Boss leap pursuit when closing long range
-          if (e.kind === 'boss' && distToPlayer > 16 && (e.velY ?? 0) <= 0.1 && Math.random() < 1.25 * dt) {
-            e.velY = 16.5;
-            e.vel.x += dirX * 22;
-            e.vel.z += dirZ * 22;
-            e.bossAnimState = 'takeoff';
-            this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, 0xf59e0b, 1.0, 9.0, 0.45);
-          }
+          const spd = e.moveSpeed * speedMult;
+          e.pos.x += (dx / Math.max(0.01, distToPlayer)) * spd * dt;
+          e.pos.z += (dz / Math.max(0.01, distToPlayer)) * spd * dt;
         }
       } else if (e.state === 'windup') {
         e.stateTimer -= dt;
@@ -899,7 +877,7 @@ export class EnemyManager {
             cb.onPlaySfx(e.pendingSkill === 'freeze_field' ? 'frost' : 'flame', e.pos);
             if (distToPlayer < rad) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'lightning' || e.pendingSkill === 'chaos_meteor') {
             const tx = e.pendingTarget.x;
@@ -913,21 +891,21 @@ export class EnemyManager {
             cb.onPlaySfx('storm', e.pendingTarget);
             if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < hitRad) {
               this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'void_ambush') {
             // High-speed physical shadow lunge (NO Xuyên Không / NO position teleport)
             const lungeDirX = dx / Math.max(0.01, distToPlayer);
             const lungeDirZ = dz / Math.max(0.01, distToPlayer);
-            e.vel.x = lungeDirX * 36;
-            e.vel.z = lungeDirZ * 36;
-            e.velY = 10.5;
+            e.vel.x = lungeDirX * 32;
+            e.vel.z = lungeDirZ * 32;
+            e.velY = 9.2;
             this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, skColor, 1.0, 9.0, 0.45);
             this.vfx.spawnBeamStreak(e.pos.x, e.pos.y + 3.2, e.pos.z, playerPos.x, playerPos.y + 1.5, playerPos.z, skColor, 1.4, 0.35);
             cb.onBossAudio?.('special', e.kind, true, e.pos);
-            if (distToPlayer < rad + 3.0) {
+            if (distToPlayer < rad + 2.5) {
               this.tmpVec.set(lungeDirX, 0, lungeDirZ);
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'clone_summon') {
             this.vfx.spawnBurst(e.pos.x, e.pos.y + 3.6, e.pos.z, skColor, 28, 9, 1.3);
@@ -953,10 +931,10 @@ export class EnemyManager {
               this.vfx.spawnLightningBolt(mx, my, mz, skColor);
               this.vfx.spawnGroundCrack(mx, my, mz, 5.2, true);
               this.vfx.spawnBurst(mx, my + 1.5, mz, skColor, 18, 9.5, 1.4);
-              if (!hit && Math.hypot(playerPos.x - mx, playerPos.z - mz) < 6.0) {
+              if (!hit && Math.hypot(playerPos.x - mx, playerPos.z - mz) < 5.5) {
                 hit = true;
                 this.tmpVec.set(playerPos.x - mx, 0, playerPos.z - mz).normalize();
-                cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+                cb.onDamagePlayer(dmg, this.tmpVec);
               }
             }
           } else if (e.pendingSkill === 'void_vortex_pull') {
@@ -971,7 +949,7 @@ export class EnemyManager {
             cb.onPlaySfx('storm', e.pendingTarget);
             if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.85) {
               this.tmpVec.set(tx - playerPos.x, 0, tz - playerPos.z).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'earth_shatter_wave') {
             // NEW SKILL 3: 3 diverging seismic fissure waves
@@ -984,7 +962,7 @@ export class EnemyManager {
               const ry = this.terrain.getHeightAt(rx, rz);
               this.vfx.spawnGroundCrack(rx, ry, rz, 6.2, true);
               this.vfx.spawnDebrisDust(rx, ry, rz, 5.0, 12);
-              this.vfx.spawnProjectile(e.pos.x, e.pos.y + 1.8, e.pos.z, Math.sin(ang) * 22, 0, Math.cos(ang) * 22, skColor, dmg * 0.72, true);
+              this.vfx.spawnProjectile(e.pos.x, e.pos.y + 1.4, e.pos.z, Math.sin(ang) * 20, 0, Math.cos(ang) * 20, skColor, dmg * 0.72, true);
             }
           } else if (e.pendingSkill === 'chain_prison') {
             // NEW SKILL 4: Energy cage chains & magic ring around target
@@ -1004,7 +982,7 @@ export class EnemyManager {
             cb.onBossAudio?.('special', e.kind, true, e.pendingTarget);
             if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.7) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'orbital_laser') {
             // NEW SKILL 5: Sky-to-ground colossal beam pillar
@@ -1018,21 +996,21 @@ export class EnemyManager {
             cb.onPlaySfx('thunder', e.pendingTarget);
             if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.78) {
               this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'titan_charge') {
             // NEW SKILL 6: Massive unstoppable Boss bull/dragon rush
             const dirX = dx / Math.max(0.01, distToPlayer);
             const dirZ = dz / Math.max(0.01, distToPlayer);
-            e.vel.x = dirX * 42;
-            e.vel.z = dirZ * 42;
+            e.vel.x = dirX * 36;
+            e.vel.z = dirZ * 36;
             this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, skColor, 1.2, 9.5, 0.52);
             this.vfx.spawnDebrisDust(e.pos.x, e.pos.y, e.pos.z, 6.0, 14);
             cb.onBossAudio?.('attack', e.kind, true, e.pos);
             cb.onPlaySfx('roar', e.pos);
-            if (distToPlayer < e.attackRange + 5.0) {
+            if (distToPlayer < e.attackRange + 4.5) {
               this.tmpVec.set(dirX, 0, dirZ);
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'frost_nova_ring') {
             // NEW SKILL 7: Double expanding frost rings
@@ -1043,7 +1021,7 @@ export class EnemyManager {
             cb.onPlaySfx('frost', e.pos);
             if (distToPlayer < rad * 0.92) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'blood_frenzy_roar') {
             // NEW SKILL 8: Sonic shockwave + Boss temporary rage boost
@@ -1054,7 +1032,7 @@ export class EnemyManager {
             cb.onPlaySfx('roar', e.pos);
             if (distToPlayer < rad * 0.95) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'sky_sword_rain') {
             // NEW SKILL 9: Rain of giant spirit blades over broad arena
@@ -1068,7 +1046,7 @@ export class EnemyManager {
             cb.onPlaySfx('swing', e.pendingTarget);
             if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.85) {
               this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           } else if (e.pendingSkill === 'shadow_eclipse_bind') {
             // NEW SKILL 10: Dark eclipse orb fan + void dome
@@ -1089,9 +1067,9 @@ export class EnemyManager {
               );
             }
           } else {
-            if (distToPlayer <= e.attackRange + 3.6) {
+            if (distToPlayer <= e.attackRange + 2.6) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              cb.onDamagePlayer(dmg, this.tmpVec);
             }
           }
         }

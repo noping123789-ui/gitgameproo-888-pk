@@ -53,7 +53,7 @@ export interface SkillConfig extends SkillArchetype {
 
 const CATALOG_220 = ensureSkillCatalog220();
 
-export const SKILLS_PER_CHARACTER = CATALOG_220.length; // 1020+ unique skills per hero (including 800+ forward ranged Chuong skills)
+export const SKILLS_PER_CHARACTER = CATALOG_220.length; // 220+ unique skills per hero
 export const TOTAL_SKILLS_COUNT = CHARACTER_DATABASE.length * SKILLS_PER_CHARACTER;
 
 // Preserves original quickbar slots 1..60 while exposing 9-stage Ultimates and 220+ skills

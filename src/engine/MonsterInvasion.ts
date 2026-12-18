@@ -84,16 +84,16 @@ interface MonsterSpec {
 }
 
 export const MONSTER_SPECS: MonsterSpec[] = [
-  { kind: 'goblin', name: 'Goblin Đột Kích Khổng Lồ', isBoss: false, hp: 58000, atk: 88, speed: 10.6, range: 3.4, radius: 1.5, primaryHex: 0x3f6212, accentHex: 0x78350f, glowHex: 0xfacc15, scale: 2.1, xp: 400, gold: 250 },
-  { kind: 'skeleton', name: 'Chiến Binh Xương Khổng Lồ', isBoss: false, hp: 78000, atk: 105, speed: 9.8, range: 3.8, radius: 1.65, primaryHex: 0xe2e8f0, accentHex: 0x475569, glowHex: 0x38bdf8, scale: 2.3, xp: 550, gold: 320 },
-  { kind: 'dark_knight', name: 'Kỵ Sĩ Hắc Ám Khổng Lồ', isBoss: false, hp: 138000, atk: 148, speed: 10.2, range: 4.5, radius: 1.9, primaryHex: 0x1e1b2e, accentHex: 0x7f1d1d, glowHex: 0xef4444, scale: 2.55, xp: 850, gold: 550 },
-  { kind: 'demon', name: 'Ác Quỷ Địa Ngục Khổng Lồ', isBoss: false, hp: 152000, atk: 168, speed: 11.2, range: 4.8, radius: 2.0, primaryHex: 0x7f1d1d, accentHex: 0x18181b, glowHex: 0xff4500, scale: 2.65, xp: 1000, gold: 650 },
-  { kind: 'dragon', name: 'Rồng Ma Cổ Đại', isBoss: false, hp: 195000, atk: 190, speed: 11.8, range: 11.5, radius: 2.4, primaryHex: 0x991b1b, accentHex: 0xf59e0b, glowHex: 0xfb923c, scale: 2.95, xp: 1400, gold: 900 },
-  { kind: 'shadow_beast', name: 'Quái Thú Bóng Đêm', isBoss: false, hp: 112000, atk: 140, speed: 12.6, range: 4.0, radius: 1.8, primaryHex: 0x18181b, accentHex: 0x581c87, glowHex: 0xc084fc, scale: 2.4, xp: 800, gold: 500 },
-  { kind: 'stone_golem', name: 'Người Đá Khổng Lồ', isBoss: false, hp: 220000, atk: 185, speed: 8.6, range: 5.2, radius: 2.7, primaryHex: 0x57534e, accentHex: 0x292524, glowHex: 0xf59e0b, scale: 3.1, xp: 1200, gold: 750 },
-  { kind: 'fire_monster', name: 'Quái Vật Lửa Khổng Lồ', isBoss: false, hp: 132000, atk: 165, speed: 10.6, range: 10.5, radius: 2.0, primaryHex: 0x9a3412, accentHex: 0x450a0a, glowHex: 0xff6b2b, scale: 2.55, xp: 950, gold: 600 },
-  { kind: 'ice_monster', name: 'Quái Vật Băng Khổng Lồ', isBoss: false, hp: 144000, atk: 158, speed: 10.0, range: 10.5, radius: 2.05, primaryHex: 0x0369a1, accentHex: 0xe0f2fe, glowHex: 0x7dd3fc, scale: 2.6, xp: 950, gold: 600 },
-  { kind: 'ancient_boss', name: 'Ancient Boss · Chúa Tể Vực Thẳm', isBoss: true, hp: 2400000, atk: 310, speed: 11.8, range: 12.2, radius: 6.2, primaryHex: 0x18181b, accentHex: 0xf59e0b, glowHex: 0xe11d48, scale: 7.2, xp: 9000, gold: 6500 },
+  { kind: 'goblin', name: 'Goblin Đột Kích', isBoss: false, hp: 580, atk: 24, speed: 7.4, range: 2.3, radius: 0.75, primaryHex: 0x3f6212, accentHex: 0x78350f, glowHex: 0xfacc15, scale: 0.85, xp: 40, gold: 25 },
+  { kind: 'skeleton', name: 'Chiến Binh Xương', isBoss: false, hp: 780, atk: 30, speed: 6.4, range: 2.6, radius: 0.85, primaryHex: 0xe2e8f0, accentHex: 0x475569, glowHex: 0x38bdf8, scale: 1.0, xp: 55, gold: 32 },
+  { kind: 'dark_knight', name: 'Kỵ Sĩ Hắc Ám', isBoss: false, hp: 1380, atk: 42, speed: 6.0, range: 3.1, radius: 1.05, primaryHex: 0x1e1b2e, accentHex: 0x7f1d1d, glowHex: 0xef4444, scale: 1.15, xp: 85, gold: 55 },
+  { kind: 'demon', name: 'Ác Quỷ Địa Ngục', isBoss: false, hp: 1520, atk: 48, speed: 6.8, range: 3.2, radius: 1.1, primaryHex: 0x7f1d1d, accentHex: 0x18181b, glowHex: 0xff4500, scale: 1.18, xp: 100, gold: 65 },
+  { kind: 'dragon', name: 'Rồng Ma Cổ Đại', isBoss: false, hp: 1950, atk: 54, speed: 7.2, range: 9.5, radius: 1.35, primaryHex: 0x991b1b, accentHex: 0xf59e0b, glowHex: 0xfb923c, scale: 1.32, xp: 140, gold: 90 },
+  { kind: 'shadow_beast', name: 'Quái Thú Bóng Đêm', isBoss: false, hp: 1120, atk: 40, speed: 8.4, range: 2.7, radius: 1.0, primaryHex: 0x18181b, accentHex: 0x581c87, glowHex: 0xc084fc, scale: 1.05, xp: 80, gold: 50 },
+  { kind: 'stone_golem', name: 'Người Đá Khổng Lồ', isBoss: false, hp: 2200, atk: 52, speed: 4.5, range: 3.4, radius: 1.45, primaryHex: 0x57534e, accentHex: 0x292524, glowHex: 0xf59e0b, scale: 1.35, xp: 120, gold: 75 },
+  { kind: 'fire_monster', name: 'Quái Vật Lửa', isBoss: false, hp: 1320, atk: 46, speed: 6.5, range: 8.5, radius: 1.1, primaryHex: 0x9a3412, accentHex: 0x450a0a, glowHex: 0xff6b2b, scale: 1.15, xp: 95, gold: 60 },
+  { kind: 'ice_monster', name: 'Quái Vật Băng', isBoss: false, hp: 1440, atk: 44, speed: 5.8, range: 8.5, radius: 1.15, primaryHex: 0x0369a1, accentHex: 0xe0f2fe, glowHex: 0x7dd3fc, scale: 1.18, xp: 95, gold: 60 },
+  { kind: 'ancient_boss', name: 'Ancient Boss · Chúa Tể Vực Thẳm', isBoss: true, hp: 24000, atk: 82, speed: 6.2, range: 8.2, radius: 4.0, primaryHex: 0x18181b, accentHex: 0xf59e0b, glowHex: 0xe11d48, scale: 3.7, xp: 900, gold: 650 },
 ];
 
 export interface InvasionCallbacks {
@@ -106,7 +106,6 @@ export interface InvasionCallbacks {
     isCrit: boolean,
     attackerName: string,
     attackerTeam: FactionTeam,
-    attackerIsBoss?: boolean,
   ) => void;
   onMonsterKilled: (monster: InvasionMonster) => void;
   onPlaySfx: (kind: AudioKind | 'hit' | 'crit', worldPos?: THREE.Vector3) => void;
@@ -376,8 +375,8 @@ export class MonsterInvasionManager {
       const armR = new THREE.Mesh(limbGeo, accentMat);
       armR.position.set(0.75, 1.95, 0);
       if (spec.kind === 'ancient_boss') {
-        const blade = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.36, 3.8, 5)), coreMat);
-        blade.position.set(0, -1.0, 1.55);
+        const blade = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(0.16, 1.85, 5)), coreMat);
+        blade.position.set(0, -0.85, 0.78);
         blade.rotation.x = Math.PI / 2;
         armR.add(blade);
       }
@@ -716,24 +715,18 @@ export class MonsterInvasionManager {
             const spd = m.moveSpeed * (m.slowTimer > 0 ? 0.5 : 1.0);
             m.pos.x += (dx / bestDist) * spd * dt;
             m.pos.z += (dz / bestDist) * spd * dt;
-            // Fast Boss / Giant Monster leap pursuit when closing wide gaps
-            if (m.isBoss && bestDist > 15 && m.pos.y <= groundY + 0.1 && Math.random() < 1.2 * dt) {
-              m.velY = 16.5;
-              m.vel.x += (dx / bestDist) * 18;
-              m.vel.z += (dz / bestDist) * 18;
-            }
           }
         } else if (m.state === 'windup') {
           m.stateTimer -= dt;
           if (m.stateTimer <= 0) {
             m.state = 'attack';
             m.stateTimer = 0.25;
-            m.attackCooldown = m.isBoss ? 1.15 : 1.4;
+            m.attackCooldown = m.isBoss ? 1.25 : 1.45;
             if (m.kind === 'dragon' || m.kind === 'fire_monster' || m.kind === 'ice_monster') {
-              const spd = 19;
+              const spd = 17;
               this.vfx.spawnProjectile(
                 m.pos.x + Math.sin(m.yaw) * 1.1,
-                m.pos.y + 2.6,
+                m.pos.y + 1.6,
                 m.pos.z + Math.cos(m.yaw) * 1.1,
                 Math.sin(m.yaw) * spd,
                 0,
@@ -745,18 +738,17 @@ export class MonsterInvasionManager {
                 'monster',
                 3.5,
               );
-            } else if (bestDist <= m.attackRange + nearest.radius + 1.4) {
+            } else if (bestDist <= m.attackRange + nearest.radius + 0.9) {
               this._tmpDir.set(dx / Math.max(0.01, bestDist), 0, dz / Math.max(0.01, bestDist));
               cb.onDamageTarget(
                 nearest.id,
                 m.attackDamage,
                 this._tmpDir,
-                m.isBoss ? 18.0 : 4.2,
+                m.isBoss ? 6.5 : 3.2,
                 m.kind === 'shadow_beast' ? 'slow' : 'none',
-                m.isBoss && Math.random() < 0.3,
+                m.isBoss && Math.random() < 0.25,
                 m.name,
                 'monster',
-                m.isBoss,
               );
             }
           }
@@ -764,9 +756,9 @@ export class MonsterInvasionManager {
           m.stateTimer -= dt;
           if (m.stateTimer <= 0) {
             m.state = 'hunt';
-            const radius = m.isBoss ? 9.5 : 5.2;
+            const radius = m.isBoss ? 6.8 : 4.2;
             this.vfx.spawnShockwave(m.pos.x, m.pos.y, m.pos.z, m.isBoss ? 0xe11d48 : 0xf97316, 0.8, radius, 0.5);
-            this.vfx.spawnBurst(m.pos.x, m.pos.y + 1.6, m.pos.z, 0xff5722, 22, 8, 1.1);
+            this.vfx.spawnBurst(m.pos.x, m.pos.y + 1.0, m.pos.z, 0xff5722, 22, 8, 1.1);
             cb.onBossAudio?.(m.isBoss ? 'ultimate' : 'special', m.kind, m.isBoss, m.pos);
             cb.onPlaySfx(m.kind === 'ice_monster' ? 'frost' : 'flame', m.pos);
             for (let t = 0; t < targets.length; t++) {
@@ -779,14 +771,13 @@ export class MonsterInvasionManager {
                 this._tmpDir.set(tdx / Math.max(0.01, td), 0, tdz / Math.max(0.01, td));
                 cb.onDamageTarget(
                   tg.id,
-                  Math.round(m.attackDamage * 1.45),
+                  Math.round(m.attackDamage * 1.35),
                   this._tmpDir,
-                  m.isBoss ? 20.0 : 6.2,
+                  6.2,
                   m.isBoss ? 'stun' : 'none',
                   true,
                   m.name,
                   'monster',
-                  m.isBoss,
                 );
               }
             }

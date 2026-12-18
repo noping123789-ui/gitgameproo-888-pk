@@ -421,27 +421,23 @@ export class VoiceSystem {
     // Always emit WebAudio formant speech into AudioMixer so exported video always has full voice track
     this.emitFormantClip(cacheKey, text, params, priority, worldPos, reverbSend, gainLevel, 120);
 
-    // Live Vietnamese browser SpeechSynthesis overlay
+    // Optional live Vietnamese browser SpeechSynthesis overlay when available
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         const synth = window.speechSynthesis;
         const vi = this.resolveVietnameseVoice();
-        if (vi || priority >= 4) {
+        if (vi) {
           if (priority >= 4) synth.cancel();
           const utter = new SpeechSynthesisUtterance(text);
-          if (vi) {
-            utter.voice = vi;
-            utter.lang = vi.lang || 'vi-VN';
-          } else {
-            utter.lang = 'vi-VN';
-          }
+          utter.voice = vi;
+          utter.lang = vi.lang || 'vi-VN';
           const cfg = PROFILE_PARAMS[legacyProfile];
           const dlgVol = this.director
             ? this.director.mixer.settings.masterVolume * this.director.mixer.settings.dialogueVolume
             : 0.72;
           utter.pitch = cfg.pitch;
           utter.rate = params.rate;
-          utter.volume = Math.max(0.08, Math.min(0.9, dlgVol * 0.85));
+          utter.volume = Math.max(0.05, Math.min(0.85, dlgVol * 0.8));
           synth.speak(utter);
         }
       } catch {

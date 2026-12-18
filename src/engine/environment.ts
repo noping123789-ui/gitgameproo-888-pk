@@ -522,20 +522,13 @@ export function createWorldEnvironment(
   grassInst.computeBoundingSphere();
   group.add(grassInst);
 
-  let envFrame = 0;
   const setQuality = (quality: GraphicsQuality) => {
-    if (quality === 'ultra' || quality === 'cinematic') {
+    if (quality === 'high' || quality === 'ultra' || quality === 'cinematic') {
       grassInst.count = gCount;
-      grassInst.visible = true;
-    } else if (quality === 'high') {
-      grassInst.count = Math.floor(gCount * 0.42);
-      grassInst.visible = true;
     } else if (quality === 'medium') {
-      grassInst.count = Math.floor(gCount * 0.22);
-      grassInst.visible = true;
+      grassInst.count = Math.floor(gCount * 0.55);
     } else {
-      grassInst.count = 0;
-      grassInst.visible = false;
+      grassInst.count = Math.floor(gCount * 0.22);
     }
   };
 
@@ -554,11 +547,8 @@ export function createWorldEnvironment(
     eastCrystal.rotation.y = -elapsed * 0.65;
     eastCrystal.position.y = eastY + 11.5 + Math.sin(elapsed * 1.7) * 0.5;
 
-    envFrame = (envFrame + 1) & 3;
-    if (envFrame === 0) {
-      for (let i = 0; i < brazierLights.length; i++) {
-        brazierLights[i].intensity = 3.2 + Math.sin(elapsed * 9.5 + i * 1.7) * 0.7;
-      }
+    for (let i = 0; i < brazierLights.length; i++) {
+      brazierLights[i].intensity = 3.2 + Math.sin(elapsed * 9.5 + i * 1.7) * 0.7;
     }
 
     if (materials.windShaderUniforms.uShockStrength.value > 0.005) {

@@ -456,136 +456,16 @@ const RAW_220_SPECS: RawSkillSpec[] = [
   { slot: 217, name: 'Dragon Roar Intimidation', cat9: 'cc_support', element: 'dragon', rarity: 'epic', pattern: 'dragon_breath', animType: 'cast', vfxType: 'dragon', effect: 'stun', dmg: 2.2, cd: 9.8, mp: 36, range: 10.5, radius: 7.6, castTime: 0.26, knock: 7.6, description: 'Tiếng gầm Chân Long làm khiếp sợ và choáng diện rộng.' },
   { slot: 218, name: 'Astral Stasis Field', cat9: 'cc_support', element: 'cosmic', rarity: 'legendary', pattern: 'time_crystal', animType: 'cast', vfxType: 'galaxy', effect: 'timeFreeze', dmg: 2.4, cd: 12.8, mp: 46, range: 12.0, radius: 8.6, castTime: 0.28, knock: 1.5, description: 'Trường ngưng đọng tinh tú khóa chặt mọi kẻ thù.' },
   { slot: 219, name: 'Sanctuary of Dawn', cat9: 'cc_support', element: 'holy', rarity: 'legendary', pattern: 'energy_dome', animType: 'cast', vfxType: 'holy', effect: 'shield', dmg: 1.8, cd: 11.5, mp: 40, range: 10.0, radius: 7.8, castTime: 0.26, knock: 5.5, description: 'Thánh Điện Bình Minh bảo hộ và hồi phục liên tục.' },
-  { slot: 220, name: 'Sovereign Gravity Domain', cat9: 'cc_support', element: 'cosmic', rarity: 'mythic', pattern: 'black_hole_devour', shader: 'holographic', animType: 'cast', vfxType: 'galaxy', effect: 'reverseGravity', dmg: 2.85, cd: 13.0, mp: 50, range: 16.5, radius: 9.0, castTime: 0.34, knock: 6.5, description: 'Lãnh Địa Trọng Lực Chí Tôn khống chế tuyệt đối chiến trường.' },
+  { slot: 220, name: 'Sovereign Gravity Domain', cat9: 'cc_support', element: 'cosmic', rarity: 'mythic', pattern: 'black_hole_devour', shader: 'holographic', animType: 'cast', vfxType: 'galaxy', effect: 'reverseGravity', dmg: 2.85, cd: 13.0, mp: 50, range: 12.5, radius: 9.0, castTime: 0.34, knock: 6.5, description: 'Lãnh Địa Trọng Lực Chí Tôn khống chế tuyệt đối chiến trường.' },
 ];
-
-const RANGED_CHUONG_ELEMENTS: SkillElement[] = [
-  'fire', 'ice', 'lightning', 'void', 'holy', 'dragon', 'wind', 'earth', 'water', 'cosmic', 'qi', 'light', 'shadow',
-];
-const RANGED_CHUONG_PREFIXES = [
-  'Chưởng Khí Phá Không',
-  'Sóng Kiếm Hoành Thiên',
-  'Long Hồn Xung Kích',
-  'Thiên Lôi Pháo Kích',
-  'Băng Phách Lưu Quang',
-  'Hỏa Diễm Cuồng Ba',
-  'Hư Không Xuyên Phá',
-  'Thánh Quang Xạ Tuyến',
-  'Tinh Hà Chưởng Pháp',
-  'Thanh Phong Đoạn Nhai',
-  'Thủy Long Xuyên Tâm',
-  'Hỗn Nguyên Đại Chưởng',
-  'Ma Quang Xuyên Tĩnh',
-  'Cửu Thiên Khí Ba',
-  'Diệt Thế Quang Cầu',
-  'Linh Lực Pháo Đạn',
-];
-const RANGED_CHUONG_SUFFIXES = [
-  'Tầm Xa',
-  'Xuyên Vân',
-  'Đoạn Sơn',
-  'Liên Hoàn',
-  'Truy Kích',
-  'Phá Giáp',
-  'Bạo Nổ',
-  'Vô Cực',
-];
-const RANGED_PATTERNS: SkillArchetypeVfxPattern[] = [
-  'plasma_beam',
-  'lightning_spear',
-  'crescent_slash',
-  'dragon_breath',
-  'fire_tornado',
-  'ice_storm',
-  'cosmic_explosion',
-  'orbital_arcs',
-  'void_rift',
-  'qi_meridian',
-];
-const RANGED_VFX_TYPES: LegacySkillVfxType[] = [
-  'beam',
-  'lightning',
-  'slash',
-  'dragon',
-  'fire',
-  'ice',
-  'galaxy',
-  'holy',
-  'void',
-  'water',
-];
-const RANGED_EFFECTS: LegacySkillEffectType[] = [
-  'none',
-  'armorBreak',
-  'stun',
-  'slow',
-  'airborne',
-  'lifesteal',
-];
-
-function buildRanged800Expansion(): RawSkillSpec[] {
-  const out: RawSkillSpec[] = [];
-  for (let i = 0; i < 800; i++) {
-    const slot = 221 + i;
-    const el = RANGED_CHUONG_ELEMENTS[i % RANGED_CHUONG_ELEMENTS.length];
-    const pName = RANGED_CHUONG_PREFIXES[i % RANGED_CHUONG_PREFIXES.length];
-    const sName = RANGED_CHUONG_SUFFIXES[Math.floor(i / RANGED_CHUONG_PREFIXES.length) % RANGED_CHUONG_SUFFIXES.length];
-    const tier = Math.floor(i / (RANGED_CHUONG_PREFIXES.length * RANGED_CHUONG_SUFFIXES.length)) + 1;
-    const patIdx = (i + tier) % RANGED_PATTERNS.length;
-    const catCycle = i % 10;
-    const cat9: SkillCategory9 =
-      catCycle === 9
-        ? 'ultimate'
-        : catCycle === 7
-          ? 'cc_support'
-          : catCycle === 5
-            ? 'internal_energy'
-            : catCycle % 2 === 0
-              ? 'aoe'
-              : 'single_target';
-    const rarity: SkillRarity =
-      i % 25 === 0 ? 'mythic' : i % 10 === 0 ? 'legendary' : i % 4 === 0 ? 'epic' : 'rare';
-
-    const range = Number((13.5 + (i % 9) * 1.1).toFixed(1)); // 13.5m .. 22.3m forward ranged chưởng!
-    const projSpeed = 28 + (i % 7) * 2.4;
-    const dmg = Number((1.75 + (i % 8) * 0.22 + (cat9 === 'ultimate' ? 1.4 : 0)).toFixed(2));
-    const cd = Number((2.2 + (i % 6) * 0.55 + (cat9 === 'ultimate' ? 4.0 : 0)).toFixed(1));
-
-    out.push({
-      slot,
-      name: `${pName} · ${sName} Tầng ${tier}`,
-      cat9,
-      element: el,
-      rarity,
-      pattern: RANGED_PATTERNS[patIdx],
-      animType: 'ranged',
-      vfxType: RANGED_VFX_TYPES[patIdx],
-      effect: RANGED_EFFECTS[i % RANGED_EFFECTS.length],
-      dmg,
-      cd,
-      mp: 14 + (i % 6) * 4,
-      range,
-      radius: 3.4 + (i % 4) * 0.9,
-      castTime: 0.16,
-      knock: 4.5 + (i % 5) * 1.1,
-      projSpeed,
-      multiHit: i % 3 === 0,
-      cameraHint: cat9 === 'ultimate' ? 'ultimate' : i % 12 === 0 ? 'skill' : 'none',
-      description: `Phóng chưởng lực ${el} tầm xa ${range}m về phía trước, xuyên phá mục tiêu & Boss trên không lẫn mặt đất.`,
-    });
-  }
-  return out;
-}
 
 let catalogInitialized = false;
 
 export function ensureSkillCatalog220(): SkillDefinition[] {
   if (!catalogInitialized) {
     catalogInitialized = true;
-    const fullSpecs = [...RAW_220_SPECS, ...buildRanged800Expansion()];
-    const defs = fullSpecs.map(makeSkillDef);
+    const defs = RAW_220_SPECS.map(makeSkillDef);
     SkillRegistry.registerBatch(defs);
   }
   return SkillRegistry.getAll();
 }
-

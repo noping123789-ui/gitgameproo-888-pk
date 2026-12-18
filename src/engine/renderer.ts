@@ -157,28 +157,18 @@ export function createRenderPipeline(
   const width = Math.max(1, mount.clientWidth);
   const height = Math.max(1, mount.clientHeight);
 
-  const getTargetDpr = (quality: GraphicsQuality): number => {
-    if (isSoftwareGl) return 1;
-    const rawDpr = Math.max(1, window.devicePixelRatio || 1);
-    return quality === 'low' ? Math.min(rawDpr, 1.5) : Math.min(rawDpr, 2);
-  };
-
   const renderer = new THREE.WebGLRenderer({
-    antialias: false,
+    antialias: !isSoftwareGl,
     powerPreference: 'high-performance',
-    stencil: false,
     preserveDrawingBuffer: false,
   });
-  renderer.domElement.style.width = '100%';
-  renderer.domElement.style.height = '100%';
-  renderer.domElement.style.display = 'block';
-  renderer.setPixelRatio(getTargetDpr('high'));
-  renderer.setSize(width, height, false);
+  renderer.setSize(width, height);
+  renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = !isSoftwareGl;
-  renderer.shadowMap.type = THREE.BasicShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.shadowMap.autoUpdate = false;
   renderer.shadowMap.needsUpdate = true;
   mount.appendChild(renderer.domElement);
@@ -315,15 +305,15 @@ export function createRenderPipeline(
   const sunLight = new THREE.DirectionalLight(TOD_PRESETS.day.sunColor, TOD_PRESETS.day.sunIntensity);
   sunLight.position.set(...TOD_PRESETS.day.sunPos);
   sunLight.castShadow = !isSoftwareGl;
-  sunLight.shadow.mapSize.set(512, 512);
-  const d = 40;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  const d = 56;
   sunLight.shadow.camera.left = -d;
   sunLight.shadow.camera.right = d;
   sunLight.shadow.camera.top = d;
   sunLight.shadow.camera.bottom = -d;
-  sunLight.shadow.camera.near = 4;
-  sunLight.shadow.camera.far = 320;
-  sunLight.shadow.bias = -0.0008;
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 360;
+  sunLight.shadow.bias = -0.0006;
   sunLight.shadow.normalBias = 0.03;
   scene.add(sunLight);
   scene.add(sunLight.target);
@@ -488,34 +478,31 @@ export function createRenderPipeline(
       }
     }
 
-    // Update weather particle field centered around camera/focus (throttled every 2nd frame for high FPS)
-    if (!weatherInst.visible) return;
-    shadowFrameCounter = (shadowFrameCounter + 1) & 1023;
-    if ((shadowFrameCounter & 1) !== 0) return;
-
+    // Update weather particle field centered around camera/focus
     const isRain = weatherMode === 'storm';
     const isAsh = weatherMode === 'ash';
-    const count = weatherMode === 'clear' ? 28 : currentQuality === 'medium' ? 60 : WEATHER_PARTICLE_COUNT;
+    const count = weatherMode === 'clear' ? 45 : WEATHER_PARTICLE_COUNT;
     weatherInst.count = count;
 
     for (let i = 0; i < count; i++) {
       const s = weatherSeeds[i];
       if (isRain) {
-        s.oy -= s.speed * 1.45 * dt * 2;
-        s.ox -= 4.2 * dt * 2;
+        s.oy -= s.speed * 1.45 * dt;
+        s.ox -= 4.2 * dt;
         if (s.oy < 0) s.oy += 34;
         if (s.ox < -45) s.ox += 90;
         weatherDummy.position.set(focusX + s.ox, focusY + s.oy, focusZ + s.oz);
         weatherDummy.rotation.set(0, 0, 0.22);
         weatherDummy.scale.set(0.55, 1.45, 0.55);
       } else if (isAsh) {
-        s.oy -= s.speed * 0.24 * dt * 2;
-        s.ox += Math.sin(elapsed * 1.5 + s.phase) * 2.2 * dt * 2;
+        s.oy -= (s.speed * 0.24) * dt;
+        s.ox += Math.sin(elapsed * 1.5 + s.phase) * 2.2 * dt;
         if (s.oy < 0) s.oy += 32;
         weatherDummy.position.set(focusX + s.ox, focusY + s.oy, focusZ + s.oz);
         weatherDummy.rotation.set(elapsed + s.phase, elapsed * 0.8, 0);
         weatherDummy.scale.set(1.6, 0.16, 1.6);
       } else {
+        // Gentle floating dust / eclipse arcane motes
         const bob = Math.sin(elapsed * 1.3 + s.phase) * 0.6;
         weatherDummy.position.set(
           focusX + s.ox * 0.75 + Math.cos(elapsed * 0.5 + s.phase) * 1.2,
@@ -533,7 +520,7 @@ export function createRenderPipeline(
 
   let composer: EffectComposer | null = null;
   let bloomPass: UnrealBloomPass | null = null;
-  let bloomEnabled = false;
+  let bloomEnabled = !isSoftwareGl;
   let currentQuality: GraphicsQuality = 'high';
   let shadowFrameCounter = 0;
 
@@ -548,38 +535,22 @@ export function createRenderPipeline(
     bloomPass.strength = baseStrength * getVfxIntensity();
   };
 
-  const ensureComposer = () => {
-    if (composer || isSoftwareGl) return;
-    const w = Math.max(1, mount.clientWidth);
-    const h = Math.max(1, mount.clientHeight);
+  if (!isSoftwareGl) {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera));
     bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))),
+      new THREE.Vector2(Math.max(1, Math.floor(width / 2)), Math.max(1, Math.floor(height / 2))),
       ENGINE_TUNING_100.bloomStrength.initial * getVfxIntensity(),
       ENGINE_TUNING_100.bloomRadius.initial,
       ENGINE_TUNING_100.bloomThreshold.initial,
     );
     composer.addPass(bloomPass);
     composer.addPass(new OutputPass());
-  };
+  }
 
   const setVfxIntensity = (value: number) => {
     storeVfxIntensity(value);
     syncBloomStrength();
-  };
-
-  const syncResolution = (w: number, h: number) => {
-    const safeW = Math.max(1, Math.round(w));
-    const safeH = Math.max(1, Math.round(h));
-    const dpr = getTargetDpr(currentQuality);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(safeW, safeH, false);
-    if (composer) {
-      composer.setPixelRatio(dpr);
-      composer.setSize(safeW, safeH);
-      bloomPass?.resolution.set(Math.max(1, Math.floor(safeW / 2)), Math.max(1, Math.floor(safeH / 2)));
-    }
   };
 
   const setQuality = (quality: GraphicsQuality) => {
@@ -588,78 +559,80 @@ export function createRenderPipeline(
       renderer.setPixelRatio(1);
       renderer.shadowMap.enabled = false;
       bloomEnabled = false;
-      weatherInst.visible = false;
-      syncResolution(mount.clientWidth, mount.clientHeight);
       return;
     }
 
     if (quality === 'cinematic') {
-      ensureComposer();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(1536, 1536);
+      sunLight.shadow.mapSize.set(2048, 2048);
       bloomEnabled = true;
-      weatherInst.visible = true;
       if (bloomPass) {
         bloomPass.radius = ENGINE_TUNING_100.bloomRadius.cinematic;
         bloomPass.threshold = ENGINE_TUNING_100.bloomThreshold.cinematic;
       }
       syncBloomStrength();
     } else if (quality === 'ultra') {
-      ensureComposer();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(1024, 1024);
+      sunLight.shadow.mapSize.set(1536, 1536);
       bloomEnabled = true;
-      weatherInst.visible = true;
       if (bloomPass) {
         bloomPass.radius = ENGINE_TUNING_100.bloomRadius.ultra;
         bloomPass.threshold = ENGINE_TUNING_100.bloomThreshold.ultra;
       }
       syncBloomStrength();
     } else if (quality === 'high') {
-      // High-FPS esports pipeline: direct ACES render (no fullscreen EffectComposer) + lightweight 512px shadows
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.BasicShadowMap;
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(1024, 1024);
+      bloomEnabled = true;
+      if (bloomPass) {
+        bloomPass.radius = ENGINE_TUNING_100.bloomRadius.high;
+        bloomPass.threshold = ENGINE_TUNING_100.bloomThreshold.high;
+      }
+      syncBloomStrength();
+    } else if (quality === 'medium') {
+      renderer.setPixelRatio(1);
+      renderer.shadowMap.enabled = true;
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(512, 512);
       bloomEnabled = false;
-      weatherInst.visible = true;
-    } else if (quality === 'medium') {
-      renderer.shadowMap.enabled = false;
-      sunLight.castShadow = false;
-      bloomEnabled = false;
-      weatherInst.visible = true;
     } else {
-      // Low / Ultra-FPS 300Hz mode
+      renderer.setPixelRatio(1);
       renderer.shadowMap.enabled = false;
       sunLight.castShadow = false;
       bloomEnabled = false;
-      weatherInst.visible = false;
-      godRaysGroup.visible = false;
     }
 
     if (sunLight.shadow.map) {
       sunLight.shadow.map.dispose();
       sunLight.shadow.map = null;
     }
-    syncResolution(mount.clientWidth, mount.clientHeight);
+    const w = Math.max(1, mount.clientWidth);
+    const h = Math.max(1, mount.clientHeight);
+    renderer.setSize(w, h);
+    composer?.setSize(w, h);
+    bloomPass?.resolution.set(Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2)));
   };
 
   const resize = (w: number, h: number, cam: THREE.PerspectiveCamera) => {
-    const safeW = Math.max(1, Math.round(w));
-    const safeH = Math.max(1, Math.round(h));
+    const safeW = Math.max(1, w);
+    const safeH = Math.max(1, h);
     cam.aspect = safeW / safeH;
     cam.updateProjectionMatrix();
-    syncResolution(safeW, safeH);
+    renderer.setSize(safeW, safeH);
+    composer?.setSize(safeW, safeH);
+    bloomPass?.resolution.set(Math.max(1, Math.floor(safeW / 2)), Math.max(1, Math.floor(safeH / 2)));
   };
 
   const renderFrame = (sc: THREE.Scene, cam: THREE.PerspectiveCamera) => {
     if (renderer.shadowMap.enabled) {
       shadowFrameCounter++;
-      if (shadowFrameCounter % 6 === 0) {
+      if (shadowFrameCounter % 3 === 0) {
         renderer.shadowMap.needsUpdate = true;
       }
     }

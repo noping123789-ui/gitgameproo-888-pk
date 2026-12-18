@@ -52,7 +52,6 @@ export interface DamageableTarget {
   name: string;
   team: FactionTeam;
   pos: THREE.Vector3;
-  headPos?: THREE.Vector3;
   radius: number;
   hp: number;
   maxHp: number;
@@ -91,8 +90,6 @@ export interface FighterRuntime {
 
   // Status timers
   stunTimer: number;
-  silenceTimer: number;
-  knockSlideTimer: number;
   slowTimer: number;
   armorBreakTimer: number;
   shieldTimer: number;
@@ -146,7 +143,6 @@ export interface FighterRuntime {
   combatMoveTimer: number;
   combatMoveDuration: number;
   combatMoveHitFired: boolean;
-  combatMoveMultiHitCount: number;
   combatMoveComboStep: number;
   combatMoveCooldowns: Record<string, number>;
   aerialComboStep: number;
@@ -258,8 +254,6 @@ export class CombatSystem {
       cooldowns: new Float32Array(skills.length),
 
       stunTimer: 0,
-      silenceTimer: 0,
-      knockSlideTimer: 0,
       slowTimer: 0,
       armorBreakTimer: 0,
       shieldTimer: 0,
@@ -313,7 +307,6 @@ export class CombatSystem {
       combatMoveTimer: 0,
       combatMoveDuration: 0.36,
       combatMoveHitFired: false,
-      combatMoveMultiHitCount: 0,
       combatMoveComboStep: 1,
       combatMoveCooldowns: {},
       aerialComboStep: 0,
@@ -366,19 +359,16 @@ export class CombatSystem {
     else if (moveId === 'spin_attack' || moveId === 'multi_dir_attack' || moveId === 'ultimate_movement_combo')
       animStyle = wp.spinAnim;
     else if (moveId === 'backflip_attack' || moveId === 'aerial_evasion') animStyle = 'backflip';
-    else if (moveId === 'side_dodge_strike') animStyle = comboStep % 2 === 0 ? 'sweep_right' : 'sweep_left';
+    else if (moveId === 'side_dodge_strike') animStyle = wp.runningAnim;
     else if (moveId === 'aerial_combo') animStyle = wp.airComboAnims[(comboStep - 1) % 3];
     else if (moveId === 'dive_attack') animStyle = wp.diveAnim;
-    else if (moveId === 'overhead_flurry_5') animStyle = 'overhead_flurry_5';
-    else if (moveId === 'dual_side_sweep') animStyle = 'dual_side_sweep';
     else if (moveId === 'running_slash' || moveId === 'sliding_attack' || moveId === 'wall_jump_attack') {
-      animStyle = comboStep % 2 === 1 ? 'sweep_right' : 'sweep_left';
+      animStyle = comboStep % 3 === 0 ? wp.groundMoves[2] : comboStep % 2 === 0 ? wp.groundMoves[1] : wp.runningAnim;
     } else if (moveId === 'weapon_throw') animStyle = 'weapon_throw';
     else if (moveId === 'grapple_attack' || moveId === 'teleport_strike' || moveId === 'air_chase') {
       animStyle = comboStep % 2 === 0 ? wp.spinAnim : wp.dashAnim;
     } else if (moveId === 'counter_attack') animStyle = 'counter_thrust';
     else if (moveId === 'ground_slam') animStyle = 'ground_slam';
-    else if (moveId === 'head_stomp') animStyle = 'flying_kick';
 
     // Aim / Multi-directional facing
     if (dirOverride && (dirOverride.x * dirOverride.x + dirOverride.z * dirOverride.z > 0.01) && (move.isMultiDir || !targetPos)) {
@@ -404,7 +394,6 @@ export class CombatSystem {
     f.combatMoveTimer = 0;
     f.combatMoveDuration = Math.max(0.24, move.duration / wp.attackSpeedMult);
     f.combatMoveHitFired = false;
-    f.combatMoveMultiHitCount = 0;
     f.combatMoveComboStep = comboStep;
     f.queuedAttack = false;
     f.hitStunTimer = 0;
@@ -513,14 +502,6 @@ export class CombatSystem {
       f.movement.grounded = false;
       f.invulnTimer = Math.max(f.invulnTimer, 0.55);
       this.vfx.spawnAfterimage(f.pos.x, f.pos.y, f.pos.z, f.yaw, 0xfacc15);
-    } else if (moveId === 'head_stomp') {
-      const targetH = targetPos ? Math.max(6, targetPos.y - f.pos.y) : 14;
-      f.movement.vy = THREE.MathUtils.clamp(targetH * 1.45 + 10, 14, 34);
-      f.movement.grounded = false;
-      f.grounded = false;
-      f.invulnTimer = Math.max(f.invulnTimer, 0.5);
-      this.vfx.spawnAfterimage(f.pos.x, f.pos.y, f.pos.z, f.yaw, 0xf43f5e);
-      this.vfx.spawnShockwave(f.pos.x, f.pos.y + 0.1, f.pos.z, 0xf43f5e, 0.4, 3.8, 0.35);
     }
 
     const wEvent: WeaponAudioEvent =
@@ -564,15 +545,13 @@ export class CombatSystem {
       isCrit: boolean,
       attacker: FighterRuntime,
     ) => boolean,
-    impactScale = 1.0,
-    customTilt?: number,
   ) {
     const wp = getWeaponCombatProfile(f.charDef.weapon);
     const fwdX = Math.sin(f.yaw);
     const fwdZ = Math.cos(f.yaw);
-    const reach = move.isMultiDir ? move.aoeRadius : Math.max(move.aoeRadius, wp.reachMeters + 0.9);
-    const hitCenterX = move.isMultiDir ? f.pos.x : f.pos.x + fwdX * Math.min(2.8, wp.reachMeters * 0.65);
-    const hitCenterZ = move.isMultiDir ? f.pos.z : f.pos.z + fwdZ * Math.min(2.8, wp.reachMeters * 0.65);
+    const reach = move.isMultiDir ? move.aoeRadius : Math.max(move.aoeRadius, wp.reachMeters + 0.8);
+    const hitCenterX = move.isMultiDir ? f.pos.x : f.pos.x + fwdX * Math.min(2.6, wp.reachMeters * 0.65);
+    const hitCenterZ = move.isMultiDir ? f.pos.z : f.pos.z + fwdZ * Math.min(2.6, wp.reachMeters * 0.65);
     const hitCenterY = f.pos.y;
     const col = wp.trailColorHex || move.colorHex;
 
@@ -582,50 +561,17 @@ export class CombatSystem {
       move.id === 'multi_dir_attack' ||
       move.id === 'ultimate_movement_combo'
     ) {
-      this.vfx.spawnSlashArc(f.pos.x, f.pos.y + 0.2, f.pos.z, f.yaw, 0.12, col, wp.trailWidth * 1.15, reach * 1.18, 18, 0.42);
+      this.vfx.spawnSlashArc(f.pos.x, f.pos.y + 0.2, f.pos.z, f.yaw, 0.12, col, wp.trailWidth * 1.1, reach * 1.15, 18, 0.42);
       this.vfx.spawnSlashArc(f.pos.x, f.pos.y + 0.45, f.pos.z, f.yaw + Math.PI, -0.18, 0xffffff, wp.trailWidth * 0.85, reach, 20, 0.36);
       this.vfx.spawnShockwave(f.pos.x, f.pos.y, f.pos.z, col, 0.5, reach * 1.25, 0.38);
-    } else if (move.id === 'overhead_flurry_5') {
-      const tilt = customTilt ?? ((f.combatMoveMultiHitCount % 2 === 0 ? 1 : -1) * 0.16);
-      this.vfx.spawnSlashArc(
-        f.pos.x,
-        f.pos.y + 0.55,
-        f.pos.z,
-        f.yaw,
-        tilt + Math.PI * 0.45,
-        col,
-        wp.trailWidth * 1.15,
-        Math.max(3.6, wp.reachMeters * 1.22),
-        14,
-        0.24,
-      );
-      this.vfx.spawnShockwave(hitCenterX, hitCenterY + 0.15, hitCenterZ, 0xef4444, 0.35, 3.2, 0.24);
-    } else if (move.id === 'dual_side_sweep' || f.combatMoveAnim === 'sweep_right' || f.combatMoveAnim === 'sweep_left') {
-      const tilt = customTilt ?? (f.combatMoveAnim === 'sweep_left' ? -1.32 : 1.32);
-      this.vfx.spawnSlashArc(
-        f.pos.x,
-        f.pos.y + 0.35,
-        f.pos.z,
-        f.yaw,
-        tilt,
-        col,
-        wp.trailWidth * 1.25,
-        Math.max(4.0, wp.reachMeters * 1.35),
-        18,
-        0.34,
-      );
-    } else if (move.id === 'dive_attack' || move.id === 'ground_slam' || move.id === 'head_stomp') {
-      const gy = move.id === 'head_stomp' ? f.pos.y : this.terrain.getHeightAt(hitCenterX, hitCenterZ);
+    } else if (move.id === 'dive_attack' || move.id === 'ground_slam') {
+      const gy = this.terrain.getHeightAt(hitCenterX, hitCenterZ);
       this.vfx.spawnShockwave(hitCenterX, gy, hitCenterZ, col, 0.5, reach * 1.2, 0.48);
-      if (move.id !== 'head_stomp') {
-        this.vfx.spawnGroundCrack(hitCenterX, gy, hitCenterZ, reach * 0.85, move.id === 'dive_attack');
-      } else {
-        this.vfx.spawnBurst(hitCenterX, gy, hitCenterZ, 0xf43f5e, 18, 9, 1.15);
-      }
+      this.vfx.spawnGroundCrack(hitCenterX, gy, hitCenterZ, reach * 0.85, move.id === 'dive_attack');
       this.vfx.spawnDebrisDust(hitCenterX, gy, hitCenterZ, reach * 0.7, 10);
       if (f.isPlayer) this.callbacks.onShake(0.32, 0.25);
     } else {
-      const tilt = customTilt ?? (f.combatMoveComboStep % 2 === 0 ? -1 : 1) * 0.58;
+      const tilt = (f.combatMoveComboStep % 2 === 0 ? -1 : 1) * 0.52;
       this.vfx.spawnSlashArc(
         f.pos.x,
         f.pos.y + 0.2,
@@ -634,7 +580,7 @@ export class CombatSystem {
         tilt,
         col,
         wp.trailWidth,
-        Math.max(3.4, wp.reachMeters * 1.2),
+        Math.max(3.2, wp.reachMeters * 1.15),
         16,
         0.32,
       );
@@ -683,11 +629,9 @@ export class CombatSystem {
       const dz = target.pos.z - hitCenterZ;
       const dy = Math.abs(target.pos.y - hitCenterY);
       const dist = Math.hypot(dx, dz);
-      const vWindow = target.isBoss || move.id === 'head_stomp' ? 28.0 : move.isAerial ? 6.5 : 4.2;
-      if (dist <= reach + target.radius && dy <= vWindow) {
+      if (dist <= reach + target.radius && dy <= (move.isAerial ? 6.5 : 4.2)) {
         hitCount++;
         const isCrit =
-          move.id === 'head_stomp' ||
           move.id === 'counter_attack' ||
           move.id === 'teleport_strike' ||
           move.id === 'ultimate_movement_combo' ||
@@ -696,9 +640,8 @@ export class CombatSystem {
           f.attackPower *
             wp.damageMult *
             move.damageMult *
-            impactScale *
             berserkMult *
-            (isCrit ? 1.48 : 1.0) *
+            (isCrit ? 1.45 : 1.0) *
             (0.92 + Math.random() * 0.16),
         );
         const len = Math.max(0.01, dist);
@@ -716,10 +659,9 @@ export class CombatSystem {
           target.pos,
           { material: target.isBoss ? 'stone' : 'flesh' },
         );
-        // Authentic crimson RPG blood splash + weapon spark burst!
-        this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.25, target.pos.z, 0xb91c1c, 9, 8.5, 0.82);
-        this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.15, target.pos.z, 0xef4444, 6, 6.2, 0.68);
-        this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.2, target.pos.z, col, 4, 5.5, 0.55);
+        // Weapon impact spark burst!
+        this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.2, target.pos.z, 0xfef08a, 8, 8.5, 0.72);
+        this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.2, target.pos.z, col, 6, 6.0, 0.65);
       }
     }
 
@@ -763,11 +705,10 @@ export class CombatSystem {
         caster.yaw = Math.atan2(dx, dz);
       }
     } else {
-      const fwdDist = skill.category === 'melee' ? 4.2 : Math.min(Math.max(skill.castRange, 14), 22);
       caster.pendingTargetPos.set(
-        caster.pos.x + Math.sin(caster.yaw) * fwdDist,
-        caster.pos.y + 1.4,
-        caster.pos.z + Math.cos(caster.yaw) * fwdDist,
+        caster.pos.x + Math.sin(caster.yaw) * Math.min(skill.castRange, 8),
+        caster.pos.y,
+        caster.pos.z + Math.cos(caster.yaw) * Math.min(skill.castRange, 8),
       );
     }
 
@@ -990,33 +931,20 @@ export class CombatSystem {
       }
     }
 
-    // 2. Projectile & Forward Chưởng Skills (shoots 12-22m forward & upward toward Boss heads!)
+    // 2. Projectile Skills
     if (skill.projectileSpeed > 0) {
       const count = skill.slot === 10 || skill.isMultiHit ? 3 : 1;
-      const startX = caster.pos.x + Math.sin(caster.yaw) * 1.1;
-      const startY = caster.pos.y + 1.45;
-      const startZ = caster.pos.z + Math.cos(caster.yaw) * 1.1;
-      const aimDx = caster.pendingTargetPos.x - startX;
-      const aimDy = caster.pendingTargetPos.y - startY;
-      const aimDz = caster.pendingTargetPos.z - startZ;
-      const horizLen = Math.max(0.5, Math.hypot(aimDx, aimDz));
-      const pitchSlope = THREE.MathUtils.clamp(aimDy / horizLen, -0.35, 0.95);
-      const speed = Math.max(26, skill.projectileSpeed);
-
       for (let i = 0; i < count; i++) {
-        const spread = (i - (count - 1) / 2) * 0.16;
+        const spread = (i - (count - 1) / 2) * 0.2;
         const ang = caster.yaw + spread;
-        const dmg = Math.round((caster.attackPower * skill.damageMultiplier * dmgScale) / (count > 1 ? 1.65 : 1));
-        const vx = Math.sin(ang) * speed;
-        const vy = pitchSlope * speed * 0.72;
-        const vz = Math.cos(ang) * speed;
+        const dmg = Math.round((caster.attackPower * skill.damageMultiplier * dmgScale) / (count > 1 ? 1.8 : 1));
         this.vfx.spawnProjectile(
-          startX,
-          startY,
-          startZ,
-          vx,
-          vy,
-          vz,
+          caster.pos.x + Math.sin(ang) * 0.9,
+          caster.pos.y + 1.35,
+          caster.pos.z + Math.cos(ang) * 0.9,
+          Math.sin(ang) * skill.projectileSpeed,
+          0,
+          Math.cos(ang) * skill.projectileSpeed,
           color,
           dmg,
           caster.team !== 'teamA',
@@ -1025,38 +953,42 @@ export class CombatSystem {
           skill.knockback,
         );
       }
-      const reachProj = Math.min(Math.max(skill.castRange, 14), 22);
       this._impactVec.set(
-        caster.pos.x + Math.sin(caster.yaw) * reachProj,
-        Math.max(caster.pos.y + 1.35, caster.pendingTargetPos.y),
-        caster.pos.z + Math.cos(caster.yaw) * reachProj,
+        caster.pos.x + Math.sin(caster.yaw) * Math.min(skill.castRange, 8),
+        caster.pos.y,
+        caster.pos.z + Math.cos(caster.yaw) * Math.min(skill.castRange, 8),
       );
-      this.vfx.spawnBeamStreak(startX, startY, startZ, this._impactVec.x, this._impactVec.y, this._impactVec.z, color, 1.35, 0.28);
       this.skillVfx?.triggerSkillImpactVFX(skill.definition, caster.pos, this._impactVec, caster.yaw);
       this.callbacks.onSkillStageAudio?.('projectile', skill, caster.pos);
       return;
     }
 
-    // 3. Forward Wave / Area / Melee / Ultimate Impact Center (launches 10-20m forward instead of dropping at feet!)
-    const forwardReach =
-      skill.category === 'melee'
-        ? 3.2
-        : Math.min(Math.max(skill.castRange * 0.85, 11), 20);
-    const hasPendingDir = Math.hypot(caster.pendingTargetPos.x - caster.pos.x, caster.pendingTargetPos.z - caster.pos.z) > 2.0;
+    // 3. Area / Melee / Ultimate / Supernatural Impact Center
     const cx =
       skill.category === 'melee'
-        ? caster.pos.x + Math.sin(caster.yaw) * 3.2
-        : hasPendingDir
+        ? caster.pos.x + Math.sin(caster.yaw) * 1.75
+        : skill.vfxType === 'meteor' ||
+            skill.vfxType === 'lightning' ||
+            skill.vfxType === 'lava' ||
+            skill.vfxType === 'water' ||
+            skill.category9 === 'aoe' ||
+            skill.category9 === 'ultimate' ||
+            skill.category9 === 'cc_support'
           ? caster.pendingTargetPos.x
-          : caster.pos.x + Math.sin(caster.yaw) * forwardReach;
+          : caster.pos.x;
     const cz =
       skill.category === 'melee'
-        ? caster.pos.z + Math.cos(caster.yaw) * 3.2
-        : hasPendingDir
+        ? caster.pos.z + Math.cos(caster.yaw) * 1.75
+        : skill.vfxType === 'meteor' ||
+            skill.vfxType === 'lightning' ||
+            skill.vfxType === 'lava' ||
+            skill.vfxType === 'water' ||
+            skill.category9 === 'aoe' ||
+            skill.category9 === 'ultimate' ||
+            skill.category9 === 'cc_support'
           ? caster.pendingTargetPos.z
-          : caster.pos.z + Math.cos(caster.yaw) * forwardReach;
-    const terrainCy = this.terrain.getHeightAt(cx, cz);
-    const cy = Math.max(terrainCy, caster.pendingTargetPos.y > terrainCy + 1.2 ? caster.pendingTargetPos.y : terrainCy + 0.8);
+          : caster.pos.z;
+    const cy = this.terrain.getHeightAt(cx, cz);
     this._impactVec.set(cx, cy, cz);
 
     // Trigger bespoke AAA 20-pattern shader & layered VFX engine for every skill
@@ -1079,8 +1011,8 @@ export class CombatSystem {
         cy + 1.15,
         cz,
         color,
-        skill.category === 'ultimate' ? 2.2 : 1.45,
-        0.34,
+        skill.category === 'ultimate' ? 2.2 : 1.3,
+        0.32,
       );
     }
 
@@ -1199,11 +1131,6 @@ export class CombatSystem {
 
     const transformMult = caster.transformTimer > 0 ? 1.28 : 1.0;
     const berserkMult = (caster.berserkTimer > 0 ? 1.35 : 1.0) * transformMult;
-    const isForwardCorridor = skill.category !== 'melee';
-    const segDx = cx - caster.pos.x;
-    const segDz = cz - caster.pos.z;
-    const segLenSq = segDx * segDx + segDz * segDz;
-    const corridorHalfWidth = Math.max(3.6, effectiveRadius * 0.68);
     let hitCount = 0;
     for (let i = 0; i < allTargets.length; i++) {
       const target = allTargets[i];
@@ -1211,17 +1138,7 @@ export class CombatSystem {
       const dx = target.pos.x - cx;
       const dz = target.pos.z - cz;
       const dist = Math.hypot(dx, dz);
-      let hitsTarget = dist <= effectiveRadius + target.radius;
-      if (!hitsTarget && isForwardCorridor && segLenSq > 4.0) {
-        const px = target.pos.x - caster.pos.x;
-        const pz = target.pos.z - caster.pos.z;
-        const t = THREE.MathUtils.clamp((px * segDx + pz * segDz) / segLenSq, 0.08, 1.0);
-        const perpDist = Math.hypot(px - segDx * t, pz - segDz * t);
-        if (perpDist <= corridorHalfWidth + target.radius) {
-          hitsTarget = true;
-        }
-      }
-      if (hitsTarget) {
+      if (dist <= effectiveRadius + target.radius) {
         hitCount++;
         const isCrit = skill.category === 'ultimate' || Math.random() < caster.critChance;
         const armorFactor = caster.armorBreakTimer > 0 ? 1.2 : 1.0;
@@ -1398,8 +1315,6 @@ export class CombatSystem {
     }
     if (f.dodgeCounterTimer > 0) f.dodgeCounterTimer = Math.max(0, f.dodgeCounterTimer - dt);
     if (f.stunTimer > 0) f.stunTimer = Math.max(0, f.stunTimer - dt);
-    if (f.silenceTimer > 0) f.silenceTimer = 0;
-    if (f.knockSlideTimer > 0) f.knockSlideTimer = Math.max(0, f.knockSlideTimer - dt);
     if (f.slowTimer > 0) f.slowTimer = Math.max(0, f.slowTimer - dt);
     if (f.armorBreakTimer > 0) f.armorBreakTimer = Math.max(0, f.armorBreakTimer - dt);
     if (f.invulnTimer > 0) f.invulnTimer = Math.max(0, f.invulnTimer - dt);
@@ -1538,63 +1453,21 @@ export class CombatSystem {
       }
     }
 
-    // Step Dynamic Combat Move Timer & Synchronized Multi-Hit Impacts
+    // Step Dynamic Combat Move Timer & Synchronized Impact
     const prevAirborne = !f.movement.grounded;
     if (f.combatMove) {
       f.combatMoveTimer += dt;
       const dur = Math.max(0.08, f.combatMoveDuration);
       const progress = Math.min(1, f.combatMoveTimer / dur);
 
-      if (allTargets && applyDamageFn) {
-        if (f.combatMove.id === 'overhead_flurry_5') {
-          const hitPoints = [0.14, 0.32, 0.5, 0.68, 0.86];
-          while (
-            f.combatMoveMultiHitCount < hitPoints.length &&
-            progress >= hitPoints[f.combatMoveMultiHitCount]
-          ) {
-            const idx = f.combatMoveMultiHitCount++;
-            this.executeCombatMoveImpact(
-              f,
-              f.combatMove,
-              allTargets,
-              applyDamageFn,
-              0.38,
-              (idx % 2 === 0 ? 1 : -1) * 0.16,
-            );
-            this.callbacks.onWeaponAudio?.(f, idx === 4 ? 'heavy_attack' : 'fast_swing', f.pos, {
-              comboStep: idx + 1,
-              swingSpeed: 1.45,
-            });
-          }
-        } else if (f.combatMove.id === 'dual_side_sweep') {
-          const sweepPoints = [0.28, 0.72];
-          while (
-            f.combatMoveMultiHitCount < sweepPoints.length &&
-            progress >= sweepPoints[f.combatMoveMultiHitCount]
-          ) {
-            const idx = f.combatMoveMultiHitCount++;
-            this.executeCombatMoveImpact(
-              f,
-              f.combatMove,
-              allTargets,
-              applyDamageFn,
-              0.65,
-              idx === 0 ? 1.35 : -1.35,
-            );
-            this.callbacks.onWeaponAudio?.(f, 'heavy_attack', f.pos, {
-              comboStep: idx + 1,
-              swingSpeed: 1.25,
-            });
-          }
-        } else if (!f.combatMoveHitFired) {
-          const hitTriggered =
-            f.combatMove.id === 'dive_attack'
-              ? f.movement.grounded || progress >= f.combatMove.hitTimeNorm
-              : progress >= f.combatMove.hitTimeNorm;
-          if (hitTriggered) {
-            f.combatMoveHitFired = true;
-            this.executeCombatMoveImpact(f, f.combatMove, allTargets, applyDamageFn);
-          }
+      if (!f.combatMoveHitFired && allTargets && applyDamageFn) {
+        const hitTriggered =
+          f.combatMove.id === 'dive_attack'
+            ? f.movement.grounded || progress >= f.combatMove.hitTimeNorm
+            : progress >= f.combatMove.hitTimeNorm;
+        if (hitTriggered) {
+          f.combatMoveHitFired = true;
+          this.executeCombatMoveImpact(f, f.combatMove, allTargets, applyDamageFn);
         }
       }
 
@@ -1604,12 +1477,8 @@ export class CombatSystem {
       }
     }
 
-    // Hero-vs-Hero hits stay 0-knockback, while heavy Boss hits physically launch Heroes 8-20m WITHOUT silence lockout!
-    if (f.knockSlideTimer > 0) {
-      f.pos.x += f.vel.x * dt;
-      f.pos.z += f.vel.z * dt;
-      f.vel.multiplyScalar(Math.exp(-2.8 * dt));
-    } else if (ENGINE_TUNING_100.heroesImmuneToHitPhysics) {
+    // Enforce Boss-only physical hit impact: Heroes remain completely immune to hit knockback/stun displacement
+    if (ENGINE_TUNING_100.heroesImmuneToHitPhysics) {
       f.vel.set(0, 0, 0);
       f.hitStunTimer = 0;
       f.stunTimer = 0;

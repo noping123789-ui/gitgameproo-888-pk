@@ -152,31 +152,24 @@ export class AIController {
     const hpRatio = f.hp / f.maxHp;
     const combo = ((f.combatMoveComboStep || 1) % 3) + 1;
 
-    const aimPos = target.isBoss && target.headPos ? target.headPos : target.pos;
-
-    // 0. Leaping Boss Head-Stomp ("Đạp Đầu Boss") when rushing a colossal Boss!
-    if (target.isBoss && dist < 24 && (f.combatMoveCooldowns['head_stomp'] || 0) <= 0 && Math.random() < 0.45) {
-      return combat.startDynamicCombatMove(f, 'head_stomp', aimPos, combo);
-    }
-
     // 1. Instant Counter after dodging!
     if (f.dodgeCounterTimer > 0 && dist < 6.4 && (f.combatMoveCooldowns['counter_attack'] || 0) <= 0) {
-      return combat.startDynamicCombatMove(f, 'counter_attack', aimPos, combo);
+      return combat.startDynamicCombatMove(f, 'counter_attack', target.pos, combo);
     }
 
     // 2. Airborne 3D Combat & Air Chase
     if (f.movement.isFlying && dist < 7.0) {
-      return combat.startDynamicCombatMove(f, 'flying_attack', aimPos, combo);
+      return combat.startDynamicCombatMove(f, 'flying_attack', target.pos, combo);
     }
     if (targetAirborne && dist < 26 && (f.combatMoveCooldowns['air_chase'] || 0) <= 0) {
-      return combat.startDynamicCombatMove(f, 'air_chase', aimPos, combo);
+      return combat.startDynamicCombatMove(f, 'air_chase', target.pos, combo);
     }
     if (selfAirborne) {
       if (f.aerialComboStep >= 2 && dist < 7.2 && (f.combatMoveCooldowns['dive_attack'] || 0) <= 0) {
-        return combat.startDynamicCombatMove(f, 'dive_attack', aimPos, combo);
+        return combat.startDynamicCombatMove(f, 'dive_attack', target.pos, combo);
       }
       if (dist < 6.4) {
-        return combat.startDynamicCombatMove(f, 'aerial_combo', aimPos, combo);
+        return combat.startDynamicCombatMove(f, 'aerial_combo', target.pos, combo);
       }
     }
 
@@ -193,14 +186,13 @@ export class AIController {
     // 4. Close-Quarters Agile & Acrobatic Combat (<= 6.4m)
     if (dist <= 6.4) {
       const closePool: CombatMoveId[] = [
-        'running_slash',
-        'dual_side_sweep',
-        'overhead_flurry_5',
+        'jump_attack',
         'jump_attack',
         'backflip_attack',
         'spin_attack',
         'side_dodge_strike',
         'multi_dir_attack',
+        'running_slash',
         'ground_slam',
       ];
       if (f.berserkTimer > 0 || f.heatScore > 20 || hpRatio < 0.65) {
@@ -263,22 +255,18 @@ export class AIController {
       if (ccPool.length > 0) return ccPool[Math.floor(Math.random() * ccPool.length)];
     }
 
-    if (dist > 8.5 || dist > fighter.charDef.preferredRange + 2.4) {
-      const rangedPool = ready.filter(
-        (s) =>
-          (s.category === 'ranged' || s.projectileSpeed > 0 || s.castRange >= 12 || s.category9 === 'aoe') &&
-          dist <= s.castRange + 2.5,
-      );
-      if (rangedPool.length > 0 && (dist > 9.5 || Math.random() < 0.78)) {
-        const longRange = rangedPool.filter((s) => s.slot > 220 || s.projectileSpeed > 0);
-        const pool = longRange.length > 0 && Math.random() < 0.72 ? longRange : rangedPool;
-        return pool[Math.floor(Math.random() * pool.length)];
-      }
-
+    if (dist > fighter.charDef.preferredRange + 2.4) {
       const gap = ready.filter(
-        (s) => (s.animType === 'flyDive' || s.animType === 'slide') && dist <= s.castRange + 3,
+        (s) => (s.animType === 'flyDive' || s.animType === 'slide') && dist <= s.castRange + 2,
       );
       if (gap.length > 0) return gap[Math.floor(Math.random() * gap.length)];
+
+      const rangedPool = ready.filter(
+        (s) => (s.category === 'ranged' || s.category9 === 'aoe') && dist <= s.castRange,
+      );
+      if (rangedPool.length > 0) {
+        return rangedPool[Math.floor(Math.random() * rangedPool.length)];
+      }
     }
 
     const ults = ready.filter((s) => (s.category9 === 'ultimate' || s.category === 'ultimate') && dist <= s.castRange);
@@ -290,8 +278,8 @@ export class AIController {
       (s) => s.slot > 1 && dist <= s.castRange && s.category !== 'defense' && s.effect !== 'stealth',
     );
     if (inRange.length > 0) {
-      const aoeOrSpecial = inRange.filter((s) => s.slot > 220 || s.slot > 30);
-      const pool = aoeOrSpecial.length > 0 && Math.random() < 0.78 ? aoeOrSpecial : inRange;
+      const aoeOrSpecial = inRange.filter((s) => s.slot > 30);
+      const pool = aoeOrSpecial.length > 0 && Math.random() < 0.72 ? aoeOrSpecial : inRange;
       return pool[Math.floor(Math.random() * pool.length)];
     }
 
@@ -326,8 +314,6 @@ export class AIController {
     }
 
     if (f.stunTimer > 0) {
-      f.pendingSkill = null;
-      f.combatMove = null;
       f.animState = 'stun';
       f.animTimer += dt;
       combat.stepFighterPhysics(f, dt, elapsed, arenaRadius, obstacles, 0, undefined, allTargets, applyDamageFn);
@@ -335,16 +321,7 @@ export class AIController {
     }
 
     // Find valid living opponent across wide map + compute anti-clumping ally separation
-    let target: DamageableTarget | null = null;
-    if (f.targetId) {
-      for (let i = 0; i < allTargets.length; i++) {
-        const cand = allTargets[i];
-        if (cand.id === f.targetId && !cand.dead) {
-          target = cand;
-          break;
-        }
-      }
-    }
+    let target = f.targetId ? allTargets.find((t) => t.id === f.targetId && !t.dead) || null : null;
     if (f.targetId && !target) {
       f.movement.pursuitActive = false;
       f.movement.pursuitTimer = 0;
@@ -354,28 +331,24 @@ export class AIController {
     let allySepZ = 0;
     f.aiDecisionTimer -= dt;
     const needTargetPick = !target || f.aiDecisionTimer <= 0;
-    const sepRadiusSq = 11.56; // 3.4 * 3.4
     if (needTargetPick) {
-      f.aiDecisionTimer = 0.48 + Math.random() * 0.25;
+      f.aiDecisionTimer = 0.45 + Math.random() * 0.25;
       let bestScore = Infinity;
       let chosen: DamageableTarget | null = null;
       for (let i = 0; i < allTargets.length; i++) {
         const cand = allTargets[i];
         if (cand.dead) continue;
-        const dx = f.pos.x - cand.pos.x;
-        const dz = f.pos.z - cand.pos.z;
-        const dSq = dx * dx + dz * dz;
+        const d = Math.hypot(cand.pos.x - f.pos.x, cand.pos.z - f.pos.z);
         if (cand.team === f.team) {
-          if (cand.id !== f.id && dSq < sepRadiusSq && dSq > 0.0001) {
-            const d = Math.sqrt(dSq);
+          if (cand.id !== f.id && d < 3.4 && d > 0.01) {
             const push = (3.4 - d) / 3.4;
-            allySepX += (dx / d) * push;
-            allySepZ += (dz / d) * push;
+            allySepX += ((f.pos.x - cand.pos.x) / d) * push;
+            allySepZ += ((f.pos.z - cand.pos.z) / d) * push;
           }
           continue;
         }
-        if (cand.isStealthed && dSq > 42.25) continue;
-        const d = Math.sqrt(dSq);
+        if (cand.isStealthed && d > 6.5) continue;
+        // Encourage team-wide hunting of Bosses & leader assassination on wounded targets
         const woundedBias = cand.hp / Math.max(1, cand.maxHp) < 0.35 ? -6.0 : 0;
         const bossBias = cand.isBoss ? -5.0 : cand.team === 'monster' ? -2.0 : 0;
         const score = d + bossBias + woundedBias;
@@ -393,14 +366,11 @@ export class AIController {
       for (let i = 0; i < allTargets.length; i++) {
         const cand = allTargets[i];
         if (cand.dead || cand.team !== f.team || cand.id === f.id) continue;
-        const dx = f.pos.x - cand.pos.x;
-        const dz = f.pos.z - cand.pos.z;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < sepRadiusSq && dSq > 0.0001) {
-          const d = Math.sqrt(dSq);
+        const d = Math.hypot(cand.pos.x - f.pos.x, cand.pos.z - f.pos.z);
+        if (d < 3.4 && d > 0.01) {
           const push = (3.4 - d) / 3.4;
-          allySepX += (dx / d) * push;
-          allySepZ += (dz / d) * push;
+          allySepX += ((f.pos.x - cand.pos.x) / d) * push;
+          allySepZ += ((f.pos.z - cand.pos.z) / d) * push;
         }
       }
     }
@@ -700,9 +670,8 @@ export class AIController {
       }
 
       if (dist <= chosenSkill.castRange + target.radius * 0.6) {
-        const aimPos = target.isBoss && target.headPos ? target.headPos : target.pos;
         f.aiState = chosenSkill.slot === 1 ? 'ATTACK' : 'CAST_SKILL';
-        combat.startSkillCast(f, chosenSkill, aimPos);
+        combat.startSkillCast(f, chosenSkill, target.pos);
         f.animTimer += dt;
         combat.stepFighterPhysics(f, dt, elapsed, arenaRadius, obstacles, 1, strafeInput, allTargets, applyDamageFn);
         return;

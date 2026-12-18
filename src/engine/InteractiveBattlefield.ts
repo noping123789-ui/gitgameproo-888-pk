@@ -25,7 +25,7 @@ export interface BattlefieldTrap {
 
 export interface DestructibleStructure {
   id: string;
-  kind: 'bridge' | 'gate' | 'watchtower' | 'wall';
+  kind: 'bridge' | 'gate' | 'watchtower';
   nameVi: string;
   pos: THREE.Vector3;
   radius: number;
@@ -363,75 +363,6 @@ export class InteractiveBattlefield {
     }
   }
 
-  public clearScenarioWalls() {
-    for (let i = this.structures.length - 1; i >= 0; i--) {
-      if (this.structures[i].kind === 'wall') {
-        this.group.remove(this.structures[i].group);
-        this.structures.splice(i, 1);
-      }
-    }
-  }
-
-  public spawnScenarioFortressWall(cx: number, cz: number, wallHp = 240000): DestructibleStructure {
-    this.clearScenarioWalls();
-    const grp = new THREE.Group();
-    const y = this.terrain.getHeightAt(cx, cz);
-    grp.position.set(cx, y, cz);
-
-    // Sculpted Citadel Rampart Wall (ZERO BoxGeometry — built from octagonal CylinderGeometry + ConeGeometry!)
-    const stoneMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65, metalness: 0.35 }),
-    );
-    const trimMat = this.trackMat(
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xb45309, emissiveIntensity: 0.55, metalness: 0.7 }),
-    );
-
-    for (let seg = -2; seg <= 2; seg++) {
-      const px = seg * 9.5;
-      const wallCol = new THREE.Mesh(this.trackGeo(new THREE.CylinderGeometry(3.8, 4.4, 14.5, 8)), stoneMat);
-      wallCol.scale.set(1.35, 1.0, 0.55);
-      wallCol.position.set(px, 7.25, 0);
-      grp.add(wallCol);
-
-      const turretCap = new THREE.Mesh(this.trackGeo(new THREE.ConeGeometry(2.6, 4.2, 8)), trimMat);
-      turretCap.position.set(px, 16.5, 0);
-      grp.add(turretCap);
-    }
-
-    const energySeal = new THREE.Mesh(
-      this.trackGeo(new THREE.CylinderGeometry(18.5, 18.5, 0.9, 16)),
-      this.trackMat(new THREE.MeshBasicMaterial({ color: 0xf97316, transparent: true, opacity: 0.42 })),
-    );
-    energySeal.rotation.x = Math.PI / 2;
-    energySeal.scale.set(1.0, 0.25, 0.45);
-    energySeal.position.set(0, 6.2, 0);
-    grp.add(energySeal);
-
-    this.group.add(grp);
-    const wall: DestructibleStructure = {
-      id: 'scenario-fortress-wall',
-      kind: 'wall',
-      nameVi: 'Tường Thành Cổ Đại',
-      pos: new THREE.Vector3(cx, y, cz),
-      radius: 14.5,
-      hp: wallHp,
-      maxHp: wallHp,
-      destroyed: false,
-      respawnTimer: 99999,
-      capturedBy: 'teamB',
-      group: grp,
-    };
-    this.structures.push(wall);
-    return wall;
-  }
-
-  public getScenarioWall(): DestructibleStructure | null {
-    for (let i = 0; i < this.structures.length; i++) {
-      if (this.structures[i].kind === 'wall') return this.structures[i];
-    }
-    return null;
-  }
-
   public hitTrapOrStructureAt(
     pos: THREE.Vector3,
     damage: number,
@@ -466,7 +397,7 @@ export class InteractiveBattlefield {
         st.hp = Math.max(0, st.hp - damage);
         if (st.hp <= 0) {
           st.destroyed = true;
-          st.respawnTimer = st.kind === 'wall' ? 99999 : 28;
+          st.respawnTimer = 28;
           st.group.visible = false;
           this.vfx.spawnGroundCrack(st.pos.x, st.pos.y, st.pos.z, st.radius * 1.1, true);
           this.vfx.spawnDebrisDust(st.pos.x, st.pos.y, st.pos.z, st.radius, 18);

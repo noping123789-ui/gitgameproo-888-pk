@@ -2,7 +2,7 @@ import { CameraAnglePreset, SkillGroupKey } from '../types/game';
 import { AudioKind } from './types_bridge';
 
 /**
- * 9 canonical AAA MMORPG Skill Categories (1,020+ unique skills total)
+ * 9 canonical AAA MMORPG Skill Categories (220+ unique skills total)
  */
 export type SkillCategory9 =
   | 'single_target'

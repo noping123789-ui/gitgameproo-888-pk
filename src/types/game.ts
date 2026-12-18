@@ -150,8 +150,6 @@ export interface HudSnapshot {
   biome: BiomeId;
   biomeLabel: string;
   fps: number;
-  frameTimeMs?: number;
-  capacityFps?: number;
   drawCalls: number;
   triangles: number;
   isSoftwareGl: boolean;
@@ -273,15 +271,6 @@ export interface HudSnapshot {
   capturedTowersTeamB?: number;
   destroyedStructuresCount?: number;
   activeTacticName?: string;
-  cutscene?: {
-    active: boolean;
-    kind: 'sky_lineup' | 'high_ground_ambush';
-    title: string;
-    subtitle: string;
-    heroName?: string;
-    heroLine?: string;
-    remainingSec: number;
-  } | null;
 }
 
 export interface SceneNodeSummary {

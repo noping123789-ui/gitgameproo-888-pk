@@ -25,7 +25,7 @@ import { BATTLEFIELD_MAPS } from './MapManager';
 import { MonsterInvasionManager } from './MonsterInvasion';
 import { MOUNT_CATALOG_12, MountSystem } from './MountSystem';
 import { MOVEMENT_SKILLS_200 } from './MovementCatalog200';
-import { getScenarioMissions, MISSIONS_PER_SCENARIO, SCENARIO_DATABASE } from './ScenarioDatabase';
+import { SCENARIO_DATABASE } from './ScenarioDatabase';
 import { SKILLS_PER_CHARACTER } from './SkillDatabase';
 import { SpatialHashGrid } from './SpatialHashGrid';
 import { TerrainSystem } from './terrain';
@@ -360,7 +360,7 @@ export async function runVerificationSuite(ctx: VerificationContext): Promise<Ve
   });
 
   // 9. Boss Voice Archetypes & 9 Events
-  await runCheck(9, '09. Hệ Thống Giọng 1.000 Boss (6 Chủng Âm × 9 Sự Kiện)', () => {
+  await runCheck(9, '09. Hệ Thống Giọng 100 Boss (6 Chủng Âm × 9 Sự Kiện)', () => {
     const events: BossVoiceEvent[] = [
       'spawn',
       'detect',
@@ -430,21 +430,16 @@ export async function runVerificationSuite(ctx: VerificationContext): Promise<Ve
   });
 
   // 13. Full RPG Content Regression Check
-  await runCheck(13, '13. Bảo Toàn Nội Dung (15 Hệ, 5.000 Tướng, 1.000 Boss, 1.020+ Skill, 1.000 Kịch Bản × 200 NV)', () => {
+  await runCheck(13, '13. Bảo Toàn Nội Dung Gốc (15 Hệ, 5.000 Tướng, 100 Boss, 1.000 Kịch Bản)', () => {
     if (CLASS_DATABASE.length !== 15) throw new Error(`Sai số hệ phái: ${CLASS_DATABASE.length}`);
     if (CHARACTER_DATABASE.length !== 5000) throw new Error(`Sai số nhân vật: ${CHARACTER_DATABASE.length}`);
-    if (BOSS_DATABASE.length !== 1000) throw new Error(`Sai số Boss: ${BOSS_DATABASE.length}`);
-    if (BOSS_DATABASE[0].maxHp < 1000000) throw new Error(`Boss HP chưa nhân 100x: ${BOSS_DATABASE[0].maxHp}`);
-    if (SKILLS_PER_CHARACTER < 1020) throw new Error(`Thiếu kỹ năng: ${SKILLS_PER_CHARACTER}`);
+    if (BOSS_DATABASE.length !== 100) throw new Error(`Sai số Boss: ${BOSS_DATABASE.length}`);
+    if (SKILLS_PER_CHARACTER < 220) throw new Error(`Thiếu kỹ năng: ${SKILLS_PER_CHARACTER}`);
     if (MOVEMENT_SKILLS_200.length < 200) throw new Error(`Thiếu kỹ năng di chuyển: ${MOVEMENT_SKILLS_200.length}`);
     if (SCENARIO_DATABASE.length !== 1000) throw new Error(`Sai số kịch bản: ${SCENARIO_DATABASE.length}`);
-    const sampleMissions = getScenarioMissions(SCENARIO_DATABASE[0].id);
-    if (sampleMissions.length !== MISSIONS_PER_SCENARIO) {
-      throw new Error(`Thiếu chuỗi nhiệm vụ kịch bản: ${sampleMissions.length}/${MISSIONS_PER_SCENARIO}`);
-    }
     if (BATTLEFIELD_MAPS.length !== 10) throw new Error(`Sai số đại lục: ${BATTLEFIELD_MAPS.length}`);
     if (EVOLUTION_TIERS.length !== 7) throw new Error(`Sai số cấp tiến hóa: ${EVOLUTION_TIERS.length}`);
-    return `15 Hệ · 5.000 Tướng · 1.000 Boss (HP 100x) · ${SKILLS_PER_CHARACTER} Skill · ${MOVEMENT_SKILLS_200.length} Di Chuyển · 1.000 Kịch Bản × ${MISSIONS_PER_SCENARIO} NV · 10 Đại Lục · 7 Cấp Tiến Hóa OK`;
+    return `15 Hệ · 5.000 Tướng · 100 Boss · ${SKILLS_PER_CHARACTER} Skill · ${MOVEMENT_SKILLS_200.length} Di Chuyển · 1.000 Kịch Bản · 10 Đại Lục · 7 Cấp Tiến Hóa OK`;
   });
 
   // 14. Mandatory Boss vs Hero Physics Split (TEST 01 & TEST 02)

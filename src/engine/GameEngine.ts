@@ -45,7 +45,7 @@ import {
 } from './CombatSystem';
 import { CommentatorLine, CommentatorSettings, CommentatorSystem } from './CommentatorSystem';
 import { CrowdInstancer } from './CrowdInstancer';
-import { EnemyEntity, EnemyManager, getEnemyHeadHeight } from './enemies';
+import { EnemyEntity, EnemyManager } from './enemies';
 import { getWeaponById, OUTFIT_CATALOG, WEAPON_CATALOG } from './EquipmentDatabase';
 import { EVOLUTION_TIERS, EvolutionTier } from './EvolutionDatabase';
 import { createWorldEnvironment, WorldEnvironment } from './environment';
@@ -53,7 +53,7 @@ import { InteractiveBattlefield } from './InteractiveBattlefield';
 import { LegionSystem } from './LegionSystem';
 import { BattlefieldMapConfig, BattlefieldMapId, getMapConfig } from './MapManager';
 import { createMaterialLibrary, MaterialLibrary } from './materials';
-import { InvasionMonster, MonsterInvasionManager } from './MonsterInvasion';
+import { MonsterInvasionManager } from './MonsterInvasion';
 import { MountKind, MountSystem } from './MountSystem';
 import {
   DEFAULT_MOVEMENT_KEYBINDS,
@@ -168,9 +168,6 @@ export class GameEngine {
   private benchmark!: BenchmarkEngine;
   private activeCommentatorLine: CommentatorLine | null = null;
   private lastArmyClashNoticeAt = 0;
-  private commentatorIntroSent = false;
-  private resizeObserver: ResizeObserver | null = null;
-  private dprMediaQuery: MediaQueryList | null = null;
   private movementKeybinds: MovementKeybinds = {
     ...DEFAULT_MOVEMENT_KEYBINDS,
     sprint: 'ShiftLeft',
@@ -236,7 +233,6 @@ export class GameEngine {
   private camDist = 9.6;
   private directorYaw = Math.PI + 0.55;
   private camStableDuelYaw = Math.PI + 0.55;
-  private autoOrbitAngle = 0;
   private camSmoothedFov = 54;
   private camSmoothedDist = 9.6;
   private camSmoothedPitch = 0.30;
@@ -258,31 +254,11 @@ export class GameEngine {
   private hudSyncTimer = 0;
   private fpsSamples = 0;
   private fpsAccum = 0;
-  private cpuFrameAccumMs = 0;
   private currentFps = 60;
-  private currentFrameTimeMs = 3.5;
-  private currentCapacityFps = 285;
-  private autoCamTimer = 0;
-  private autoCamAngleIdx = 0;
   private dmgSeq = 1;
   private currentQuality: GraphicsQuality = 'high';
 
-  // Movie Cutscenes (Sky 30m Lineup & Periodic High-Ground Ambush Dive)
-  private cutsceneState: {
-    kind: 'sky_lineup' | 'high_ground_ambush';
-    timer: number;
-    duration: number;
-    perchTimer: number;
-    dived: boolean;
-    heroId: string;
-    heroName: string;
-    heroLine: string;
-    targetPos: THREE.Vector3;
-    savedSlots: Array<{ id: string; x: number; y: number; z: number; yaw: number }>;
-  } | null = null;
-  private highGroundCooldown = 295; // ~5 minutes periodic high-ground ambush cutscene
-
-  // Reusable math & target pool (Zero GC + O(1) Map lookups)
+  // Reusable math & target pool (Zero GC in render loop)
   private readonly _moveDir = new THREE.Vector3();
   private readonly _forward = new THREE.Vector3();
   private readonly _right = new THREE.Vector3();
@@ -293,11 +269,6 @@ export class GameEngine {
   private readonly _knockVec = new THREE.Vector3();
   private readonly _targetsCache: DamageableTarget[] = [];
   private readonly _targetPool: DamageableTarget[] = [];
-  private readonly _headPosPool: THREE.Vector3[] = [];
-  private readonly _targetById = new Map<string, DamageableTarget>();
-  private readonly _fighterById = new Map<string, FighterRuntime>();
-  private readonly _invMonsterById = new Map<string, InvasionMonster>();
-  private readonly _legacyEnemyById = new Map<string, EnemyEntity>();
   private readonly _multiViews: MultiStreamView[] = [];
 
   constructor(
@@ -359,6 +330,7 @@ export class GameEngine {
     this.fightersGroup.name = 'ContinentalCommanders30';
     this.scene.add(this.fightersGroup);
     this.spawn30Fighters(this.saveState.activeCharacterId);
+    this.mountAiVanguard();
 
     this.enemies = new EnemyManager(this.terrain, this.textures, this.vfx);
     this.scene.add(this.enemies.group);
@@ -420,12 +392,6 @@ export class GameEngine {
 
     this.bindEvents();
     this.startLoop();
-    // Kick off opening 30m Sky Lineup cutscene briefly after scene warm-up
-    window.setTimeout(() => {
-      if (!this.disposed && this.fighters.length > 0 && !this.cutsceneState) {
-        this.triggerSkyLineupCutscene();
-      }
-    }, 450);
   }
 
   private createMovementEngine(): MovementEngine {
@@ -735,44 +701,14 @@ export class GameEngine {
 
   private onGlobalAudioUnlock = () => {
     this.audio.unlock();
-    if (!this.commentatorIntroSent && !this.disposed) {
-      this.commentatorIntroSent = true;
-      this.commentator.notifyEvent('match_start', {
-        scenarioName: this.currentMap.name,
-        factionName: 'Liên Minh Đại Tướng',
-      });
-    }
   };
-
-  private onDprChange = () => {
-    this.onResize();
-    this.bindDprMediaListener();
-  };
-
-  private bindDprMediaListener() {
-    if (this.dprMediaQuery) {
-      this.dprMediaQuery.removeEventListener('change', this.onDprChange);
-      this.dprMediaQuery = null;
-    }
-    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-      const dpr = window.devicePixelRatio || 1;
-      this.dprMediaQuery = window.matchMedia(`(resolution: ${dpr}dppx)`);
-      this.dprMediaQuery.addEventListener('change', this.onDprChange);
-    }
-  }
 
   private bindEvents() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('resize', this.onResize);
-    window.visualViewport?.addEventListener('resize', this.onResize);
     window.addEventListener('pointerdown', this.onGlobalAudioUnlock, { passive: true });
     window.addEventListener('touchstart', this.onGlobalAudioUnlock, { passive: true });
-    if (typeof ResizeObserver !== 'undefined') {
-      this.resizeObserver = new ResizeObserver(() => this.onResize());
-      this.resizeObserver.observe(this.mount);
-    }
-    this.bindDprMediaListener();
 
     const dom = this.pipeline.renderer.domElement;
     dom.addEventListener('pointerdown', this.onPointerDown);
@@ -798,7 +734,7 @@ export class GameEngine {
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
-    this.onGlobalAudioUnlock();
+    this.audio.unlock();
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     this.keys[e.code] = true;
     const kb = this.movementKeybinds;
@@ -863,7 +799,7 @@ export class GameEngine {
       this.triggerQuickIndex(4);
     } else if (e.code === 'Digit6') {
       this.triggerQuickIndex(5);
-    } else if (e.code === 'Digit7' || e.code === 'Numpad7' || e.key === '7') {
+    } else if (e.code === 'Digit7') {
       this.cyclePlayerMount();
     } else if (e.code === 'Digit8') {
       this.triggerWeaponSpecial();
@@ -1116,7 +1052,7 @@ export class GameEngine {
     this.setWeather(scn.terrain.weather);
     const p = this.playerFighter;
     if (!p) return;
-    this.battleDirector.startScenario(scenarioId, p.pos, this.enemies, this.invasion, this.battlefield, {
+    this.battleDirector.startScenario(scenarioId, p.pos, this.enemies, this.invasion, {
       onToast: (m) => this.callbacks.onToast?.(m),
       onRequestBossSpawn: (bId, x, z) => {
         const ent = this.enemies.spawnLegendaryBoss(bId, x, z, true);
@@ -1204,21 +1140,29 @@ export class GameEngine {
     return { ok: true, newTier: nextTier, msg };
   }
 
-  public cyclePlayerMount() {
-    this.onGlobalAudioUnlock();
-    const p = this.playerFighter;
-    if (!p) return;
-    if (p.dead) {
-      p.dead = false;
-      p.hp = p.maxHp;
-      p.animState = 'idle';
+  private mountAiVanguard() {
+    const vanguardMounts: MountKind[] = ['warhorse', 'sky_dragon', 'war_tiger', 'phoenix_mount', 'war_chariot', 'sky_airship'];
+    let mIdx = 0;
+    for (let i = 0; i < this.fighters.length; i++) {
+      const f = this.fighters[i];
+      if (f.isPlayer) continue;
+      if (i % 4 === 1 && mIdx < vanguardMounts.length) {
+        const spec = this.mountSystem.mountFighter(f.id, vanguardMounts[mIdx++]);
+        (f as FighterRuntime & { activeMountKind?: string | null }).activeMountKind = spec.id;
+        if (spec.canFly) {
+          f.movement.isFlying = true;
+          f.pos.y = Math.max(f.pos.y, this.terrain.getHeightAt(f.pos.x, f.pos.z) + spec.cruiseAltitude);
+        }
+      }
     }
+  }
+
+  public cyclePlayerMount() {
+    this.audio.unlock();
+    const p = this.playerFighter;
+    if (!p || p.dead) return;
     const nextSpec = this.mountSystem.cycleMount(p.id);
     (p as FighterRuntime & { activeMountKind?: string | null }).activeMountKind = nextSpec ? nextSpec.id : null;
-    if (this.cameraMode === 'hotspot' || this.cameraMode === 'character') {
-      this.focusedFighterId = p.id;
-      this.hotspotSwitchTimer = 6.5;
-    }
     if (nextSpec) {
       if (nextSpec.canFly) {
         p.movement.isFlying = true;
@@ -1235,13 +1179,9 @@ export class GameEngine {
   }
 
   public selectPlayerMount(kind: MountKind | null) {
-    this.onGlobalAudioUnlock();
+    this.audio.unlock();
     const p = this.playerFighter;
     if (!p) return;
-    if (this.cameraMode === 'hotspot' || this.cameraMode === 'character') {
-      this.focusedFighterId = p.id;
-      this.hotspotSwitchTimer = 6.5;
-    }
     if (!kind) {
       this.mountSystem.dismountFighter(p.id);
       (p as FighterRuntime & { activeMountKind?: string | null }).activeMountKind = null;
@@ -1395,18 +1335,8 @@ export class GameEngine {
 
   public setAutoBattle(enabled: boolean) {
     this.autoBattle = enabled;
-    this.autoCamTimer = 0;
-    if (enabled) {
-      if (this.cameraMode === 'manual') {
-        this.setCameraMode('hotspot');
-      }
-    } else {
-      if (this.playerFighter) {
-        this.playerFighter.aiState = 'IDLE';
-      }
-      if (this.cameraMode === 'hotspot') {
-        this.setCameraMode('manual');
-      }
+    if (!enabled && this.playerFighter) {
+      this.playerFighter.aiState = 'IDLE';
     }
   }
 
@@ -1570,6 +1500,7 @@ export class GameEngine {
     this.scene.add(this.combat.summonGroup);
 
     this.spawn30Fighters(activeCharId);
+    this.mountAiVanguard();
     this.invasion.reconfigureWorld(this.terrain, this.environment.obstacles, cfg.dropZoneRadius);
     this.invasion.spawnWave();
     this.audio.director.setWorldGeometry(this.environment.obstacles, (x, z) => this.terrain.getHeightAt(x, z));
@@ -1844,10 +1775,8 @@ export class GameEngine {
       moveId = this.keys['ControlLeft'] ? 'dive_attack' : 'aerial_combo';
     } else if (m.slideTimer > 0 || p.slideTimer > 0) {
       moveId = 'sliding_attack';
-    } else if (this.comboStep === 3 && this.comboResetTimer > 0 && (p.combatMoveCooldowns['overhead_flurry_5'] || 0) <= 0) {
-      moveId = 'overhead_flurry_5';
-    } else if (this.comboStep === 2 && this.comboResetTimer > 0 && (p.combatMoveCooldowns['dual_side_sweep'] || 0) <= 0) {
-      moveId = 'dual_side_sweep';
+    } else if (this.comboStep === 3 && this.comboResetTimer > 0 && (p.combatMoveCooldowns['multi_dir_attack'] || 0) <= 0) {
+      moveId = 'multi_dir_attack';
     } else if (m.vy > 4.0) {
       moveId = 'jump_attack';
     }
@@ -1926,12 +1855,8 @@ export class GameEngine {
     if (this.cameraMode === 'multistream') return;
     this._projVec.set(worldPos.x, worldPos.y + yOffset, worldPos.z).project(this.camera);
     if (this._projVec.z > 1) return;
-    const w = Math.max(320, this.mount.clientWidth);
-    const h = Math.max(240, this.mount.clientHeight);
-    const rawX = ((this._projVec.x + 1) * 0.5) * w + (Math.random() - 0.5) * 44;
-    const rawY = ((-this._projVec.y + 1) * 0.5) * h + (Math.random() - 0.5) * 26;
-    const x = THREE.MathUtils.clamp(rawX, 56, w - 56);
-    const y = THREE.MathUtils.clamp(rawY, 44, h - 56);
+    const x = ((this._projVec.x + 1) * 0.5) * this.mount.clientWidth;
+    const y = ((-this._projVec.y + 1) * 0.5) * this.mount.clientHeight;
     this.callbacks.onFloatingDamage({
       id: this.dmgSeq++,
       x,
@@ -1942,111 +1867,8 @@ export class GameEngine {
     });
   }
 
-  public triggerSkyLineupCutscene() {
-    if (this.fighters.length === 0) return;
-    const p = this.playerFighter;
-    const cx = p ? p.pos.x : 0;
-    const cz = p ? p.pos.z : 120;
-    const savedSlots: Array<{ id: string; x: number; y: number; z: number; yaw: number }> = [];
-
-    const teamA = this.fighters.filter((f) => !f.dead && f.team === 'teamA').slice(0, 12);
-    const teamB = this.fighters.filter((f) => !f.dead && f.team === 'teamB').slice(0, 12);
-
-    const placeRow = (list: FighterRuntime[], zOffset: number, faceYaw: number) => {
-      const spacing = 4.6;
-      const half = (list.length - 1) * 0.5;
-      for (let i = 0; i < list.length; i++) {
-        const f = list[i];
-        savedSlots.push({ id: f.id, x: f.pos.x, y: f.pos.y, z: f.pos.z, yaw: f.yaw });
-        const px = cx + (i - half) * spacing;
-        const pz = cz + zOffset;
-        const gy = this.terrain.getHeightAt(px, pz);
-        f.pos.set(px, gy + 30, pz);
-        f.vel.set(0, 0, 0);
-        f.movement.vx = 0;
-        f.movement.vy = 0;
-        f.movement.vz = 0;
-        f.movement.isFlying = true;
-        f.movement.grounded = false;
-        f.grounded = false;
-        f.pendingSkill = null;
-        f.combatMove = null;
-        f.yaw = faceYaw;
-        f.animState = 'fly';
-      }
-    };
-
-    placeRow(teamA, 16, Math.PI);
-    placeRow(teamB, -16, 0);
-
-    this.cutsceneState = {
-      kind: 'sky_lineup',
-      timer: 0,
-      duration: 5.4,
-      perchTimer: 0,
-      dived: false,
-      heroId: p ? p.id : 'player',
-      heroName: p ? p.charDef.name : 'Liên Minh Đại Tướng',
-      heroLine: 'Dàn đội hình 30m trên không — Chuẩn bị đại chiến!',
-      targetPos: new THREE.Vector3(cx, this.terrain.getHeightAt(cx, cz) + 30, cz),
-      savedSlots,
-    };
-    this.callbacks.onToast?.('Cảnh Quay Điện Ảnh: Toàn thể Tướng dàn hàng 30m trên không!');
-  }
-
-  public triggerHighGroundAmbushCutscene() {
-    const hero = this.getFocusedFighter() || this.playerFighter;
-    if (!hero || hero.dead) return;
-    const target =
-      this.findNearestHostileForPlayer(90) ||
-      this._targetsCache.find((t) => !t.dead && t.team !== hero.team) ||
-      null;
-    const tx = target ? target.pos.x : hero.pos.x;
-    const tz = target ? target.pos.z : hero.pos.z - 22;
-    const ty = target ? (target.isBoss && target.headPos ? target.headPos.y : target.pos.y) : this.terrain.getHeightAt(tx, tz);
-
-    const perchX = tx + 10;
-    const perchZ = tz + 14;
-    const perchY = this.terrain.getHeightAt(perchX, perchZ) + 15.5;
-    hero.pos.set(perchX, perchY, perchZ);
-    hero.vel.set(0, 0, 0);
-    hero.movement.vx = 0;
-    hero.movement.vy = 0;
-    hero.movement.vz = 0;
-    hero.movement.isFlying = true;
-    hero.movement.grounded = false;
-    hero.grounded = false;
-    hero.pendingSkill = null;
-    hero.combatMove = null;
-    hero.yaw = Math.atan2(tx - perchX, tz - perchZ);
-    hero.animState = 'idle';
-
-    const lines = [
-      'Mấy con chó này, hôm nay tới số rồi!',
-      'Đứng từ trên cao nhìn xuống — lũ quái vật thật nhỏ bé!',
-      'Nhìn kỹ đi... Thiên Giáng Phục Kích!',
-    ];
-    const heroLine = lines[Math.floor(Math.random() * lines.length)];
-
-    this.cutsceneState = {
-      kind: 'high_ground_ambush',
-      timer: 0,
-      duration: 3.1,
-      perchTimer: 1.65,
-      dived: false,
-      heroId: hero.id,
-      heroName: hero.charDef.name,
-      heroLine,
-      targetPos: new THREE.Vector3(tx, ty, tz),
-      savedSlots: [],
-    };
-    this.highGroundCooldown = 295;
-    this.voice.speak(heroLine, hero.charDef.voiceProfile, 5, (l) => (this.voiceLineText = l), hero.pos);
-    this.vfx.spawnMagicCircle(perchX, perchY - 0.5, perchZ, 0xfacc15, 3.8, 1.5);
-  }
-
   // =========================================================================
-  // UNIFIED TARGET & DAMAGE DISPATCH (O(1) Map Lookups + Boss Head Targeting)
+  // UNIFIED TARGET & DAMAGE DISPATCH
   // =========================================================================
   private allocPooledTarget(
     idx: number,
@@ -2060,18 +1882,16 @@ export class GameEngine {
     dead: boolean,
     isStealthed: boolean,
     isBoss: boolean,
-    headPos?: THREE.Vector3,
   ): DamageableTarget {
     let slot = this._targetPool[idx];
     if (!slot) {
-      slot = { id, name, team, pos, headPos, radius, hp, maxHp, dead, isStealthed, isBoss };
+      slot = { id, name, team, pos, radius, hp, maxHp, dead, isStealthed, isBoss };
       this._targetPool.push(slot);
     } else {
       slot.id = id;
       slot.name = name;
       slot.team = team;
       slot.pos = pos;
-      slot.headPos = headPos;
       slot.radius = radius;
       slot.hp = hp;
       slot.maxHp = maxHp;
@@ -2082,99 +1902,66 @@ export class GameEngine {
     return slot;
   }
 
-  private getPooledHeadVec(idx: number): THREE.Vector3 {
-    let v = this._headPosPool[idx];
-    if (!v) {
-      v = new THREE.Vector3();
-      this._headPosPool.push(v);
-    }
-    return v;
-  }
-
   private rebuildTargetsCache() {
     this._targetsCache.length = 0;
-    this._targetById.clear();
-    this._fighterById.clear();
-    this._invMonsterById.clear();
-    this._legacyEnemyById.clear();
     let poolIdx = 0;
-    let headIdx = 0;
 
     for (let i = 0; i < this.fighters.length; i++) {
       const f = this.fighters[i];
-      this._fighterById.set(f.id, f);
-      const t = this.allocPooledTarget(
-        poolIdx++,
-        f.id,
-        f.charDef.name,
-        f.team,
-        f.pos,
-        f.radius,
-        f.hp,
-        f.maxHp,
-        f.dead,
-        f.stealthTimer > 0,
-        false,
-        undefined,
+      this._targetsCache.push(
+        this.allocPooledTarget(
+          poolIdx++,
+          f.id,
+          f.charDef.name,
+          f.team,
+          f.pos,
+          f.radius,
+          f.hp,
+          f.maxHp,
+          f.dead,
+          f.stealthTimer > 0,
+          false,
+        ),
       );
-      this._targetsCache.push(t);
-      this._targetById.set(t.id, t);
     }
 
     for (let i = 0; i < this.invasion.monsters.length; i++) {
       const m = this.invasion.monsters[i];
-      this._invMonsterById.set(m.id, m);
       if (m.state === 'falling') continue;
-      let headPos: THREE.Vector3 | undefined;
-      if (m.isBoss) {
-        headPos = this.getPooledHeadVec(headIdx++).set(m.pos.x, m.pos.y + 15.5, m.pos.z);
-      }
-      const t = this.allocPooledTarget(
-        poolIdx++,
-        m.id,
-        m.name,
-        'monster',
-        m.pos,
-        m.radius,
-        m.hp,
-        m.maxHp,
-        m.state === 'dead',
-        false,
-        m.isBoss,
-        headPos,
+      this._targetsCache.push(
+        this.allocPooledTarget(
+          poolIdx++,
+          m.id,
+          m.name,
+          'monster',
+          m.pos,
+          m.radius,
+          m.hp,
+          m.maxHp,
+          m.state === 'dead',
+          false,
+          m.isBoss,
+        ),
       );
-      this._targetsCache.push(t);
-      this._targetById.set(t.id, t);
     }
 
     for (let i = 0; i < this.enemies.enemies.length; i++) {
       const e = this.enemies.enemies[i];
-      this._legacyEnemyById.set(e.id, e);
-      let headPos: THREE.Vector3 | undefined;
-      if (e.kind === 'boss') {
-        headPos = this.getPooledHeadVec(headIdx++);
-        if (e.bossRig) {
-          e.bossRig.getHeadWorldPos(headPos);
-        } else {
-          headPos.set(e.pos.x, e.pos.y + getEnemyHeadHeight(e), e.pos.z);
-        }
-      }
-      const t = this.allocPooledTarget(
-        poolIdx++,
-        e.id,
-        e.name,
-        'monster',
-        e.pos,
-        e.radius,
-        e.hp,
-        e.maxHp,
-        e.state === 'dead',
-        false,
-        e.kind === 'boss',
-        headPos,
+      this._targetsCache.push(
+        this.allocPooledTarget(
+          poolIdx++,
+          e.id,
+          e.name,
+          'monster',
+          e.pos,
+          e.radius,
+          e.hp,
+          e.maxHp,
+          e.state === 'dead',
+          false,
+          e.kind === 'boss',
+        ),
       );
-      this._targetsCache.push(t);
-      this._targetById.set(t.id, t);
     }
   }
 
@@ -2187,9 +1974,8 @@ export class GameEngine {
     isCrit: boolean,
     attackerFighter: FighterRuntime | null,
     attackerTeam: FactionTeam,
-    attackerIsBoss = false,
   ): boolean {
-    const fighter = this._fighterById.get(targetId);
+    const fighter = this.fighters.find((f) => f.id === targetId);
     if (fighter) {
       if (fighter.dead || fighter.invulnTimer > 0) return false;
       const counterMult = attackerFighter
@@ -2221,32 +2007,10 @@ export class GameEngine {
       fighter.heatScore += isCrit ? 12 : 6;
       if (attackerFighter) attackerFighter.heatScore += isCrit ? 12 : 5;
 
-      // User Requirement:
-      // 1. Hero-vs-Hero: ZERO knockback / ZERO ragdoll (`heroesImmuneToHitPhysics = true`).
-      // 2. Colossal Boss hits Hero: Launch Hero 8m-20m away with painful blood splash, NO silence lockout!
-      if (attackerIsBoss) {
-        const launchDist = THREE.MathUtils.clamp(8 + (knockForce / 22) * 12, 8, 20);
-        const pushSpeed = launchDist * 2.8;
-        fighter.vel.x = knockDir.x * pushSpeed;
-        fighter.vel.z = knockDir.z * pushSpeed;
-        fighter.knockSlideTimer = 0.85;
-        fighter.movement.vx = knockDir.x * pushSpeed;
-        fighter.movement.vz = knockDir.z * pushSpeed;
-        fighter.movement.vy = Math.max(fighter.movement.vy, 11.2 + (launchDist - 8) * 0.44);
-        fighter.movement.grounded = false;
-        fighter.movement.wasAirborne = true;
-        fighter.grounded = false;
-        fighter.velY = fighter.movement.vy;
-        fighter.silenceTimer = 0;
-        fighter.stunTimer = 0;
-        fighter.animState = 'knockback';
-        fighter.animTimer = 0;
-        this.vfx.spawnShockwave(fighter.pos.x, fighter.pos.y + 0.4, fighter.pos.z, 0xb91c1c, 0.5, 5.8, 0.4);
-        this.vfx.spawnBurst(fighter.pos.x, fighter.pos.y + 1.15, fighter.pos.z, 0xb91c1c, 16, 10, 0.92);
-        this.vfx.spawnBurst(fighter.pos.x, fighter.pos.y + 1.1, fighter.pos.z, 0xef4444, 10, 7.5, 0.78);
-        this.emitFloatingNumber(fighter.pos, `-${dmg}`, 'playerHit', 2.4);
-        if (fighter.isPlayer) this.triggerShake(0.32, 0.25);
-      } else if (ENGINE_TUNING_100.heroesImmuneToHitPhysics) {
+      // User Requirement: "Chỉ Boss bị tác động khi đánh còn Tướng thì Không bị tác động"
+      // Heroes/Generals receive damage, shield ripple, audio, and floating damage numbers,
+      // with ZERO knockback velocity, ZERO hitStun/stun/slow freeze, and ZERO ragdoll displacement.
+      if (ENGINE_TUNING_100.heroesImmuneToHitPhysics) {
         fighter.hitStunTimer = 0;
         fighter.stunTimer = 0;
         fighter.slowTimer = 0;
@@ -2348,21 +2112,21 @@ export class GameEngine {
         });
       }
 
-      const nearCam = this.camera.position.distanceToSquared(fighter.pos) < 55 * 55;
-      if (!attackerIsBoss && (fighter.isPlayer || attackerFighter?.isPlayer || fighter.id === this.focusedFighterId || attackerFighter?.id === this.focusedFighterId || nearCam)) {
-        if (triggeredImmortalSurge) {
-          this.emitFloatingNumber(fighter.pos, 'BẤT TỬ!', 'heal', 2.6);
-          this.audio.playUiSfx('immortal');
-        } else {
-          this.emitFloatingNumber(
-            fighter.pos,
-            fighter.isPlayer ? `-${dmg}` : dmg,
-            fighter.isPlayer ? 'playerHit' : isCrit ? 'crit' : 'normal',
-            2.2,
-          );
+      const nearCam = this.camera.position.distanceToSquared(fighter.pos) < 42 * 42;
+      if (fighter.isPlayer || attackerFighter?.isPlayer || fighter.id === this.focusedFighterId || attackerFighter?.id === this.focusedFighterId || nearCam) {
+        if (fighter.isPlayer || attackerFighter?.isPlayer || fighter.id === this.focusedFighterId) {
+          if (triggeredImmortalSurge) {
+            this.emitFloatingNumber(fighter.pos, 'BẤT TỬ!', 'heal', 2.6);
+            this.audio.playUiSfx('immortal');
+          } else {
+            this.emitFloatingNumber(
+              fighter.pos,
+              fighter.isPlayer ? `-${dmg}` : dmg,
+              fighter.isPlayer ? 'playerHit' : isCrit ? 'crit' : 'normal',
+              2.2,
+            );
+          }
         }
-      }
-      if (fighter.isPlayer || attackerFighter?.isPlayer || nearCam) {
         const atkFam = attackerFighter
           ? resolveWeaponFamily(attackerFighter.charDef.weapon, attackerFighter.charDef.charClass)
           : 'sword';
@@ -2400,18 +2164,18 @@ export class GameEngine {
       return true;
     }
 
-    const invM = this._invMonsterById.get(targetId);
+    const invM = this.invasion.monsters.find((m) => m.id === targetId);
     if (invM) {
       const res = this.invasion.damageMonster(invM, rawAmount, knockDir, knockForce, effect, isCrit);
       if (attackerFighter) attackerFighter.heatScore += isCrit ? 10 : 5;
       const nearMob =
         attackerFighter?.isPlayer ||
         attackerFighter?.id === this.focusedFighterId ||
-        this.camera.position.distanceToSquared(invM.pos) < 58 * 58;
+        this.camera.position.distanceToSquared(invM.pos) < 42 * 42;
+      if (res.dealt > 0 && (attackerFighter?.isPlayer || attackerTeam === 'teamA')) {
+        this.emitFloatingNumber(invM.pos, res.dealt, isCrit ? 'crit' : 'normal', invM.isBoss ? 3.4 : 2.1);
+      }
       if (res.dealt > 0 && nearMob) {
-        this.vfx.spawnBurst(invM.pos.x, invM.pos.y + (invM.isBoss ? 8.0 : 1.4), invM.pos.z, 0xb91c1c, 8, 7.5, 0.78);
-        this.vfx.spawnBurst(invM.pos.x, invM.pos.y + (invM.isBoss ? 7.5 : 1.2), invM.pos.z, 0xef4444, 5, 5.5, 0.65);
-        this.emitFloatingNumber(invM.pos, res.dealt, isCrit ? 'crit' : 'normal', invM.isBoss ? 14.0 : 2.6);
         this.audio.playHit(isCrit, invM.pos);
       }
       if (res.killed) {
@@ -2427,19 +2191,18 @@ export class GameEngine {
       return res.dealt > 0;
     }
 
-    const legacy = this._legacyEnemyById.get(targetId);
+    const legacy = this.enemies.enemies.find((e) => e.id === targetId);
     if (legacy) {
       const res = this.enemies.damageEnemy(legacy, rawAmount, knockDir, isCrit);
       if (attackerFighter) attackerFighter.heatScore += isCrit ? 11 : 5;
       const nearLegacy =
         attackerFighter?.isPlayer ||
         attackerFighter?.id === this.focusedFighterId ||
-        this.camera.position.distanceToSquared(legacy.pos) < 65 * 65;
+        this.camera.position.distanceToSquared(legacy.pos) < 42 * 42;
+      if (res.dealt > 0 && attackerFighter?.isPlayer) {
+        this.emitFloatingNumber(legacy.pos, res.dealt, isCrit ? 'crit' : 'normal', legacy.kind === 'boss' ? 3.8 : 2.1);
+      }
       if (res.dealt > 0 && nearLegacy) {
-        const yOff = legacy.kind === 'boss' ? getEnemyHeadHeight(legacy) * 0.85 : 2.6;
-        this.vfx.spawnBurst(legacy.pos.x, legacy.pos.y + yOff * 0.7, legacy.pos.z, 0xb91c1c, 10, 8.2, 0.82);
-        this.vfx.spawnBurst(legacy.pos.x, legacy.pos.y + yOff * 0.65, legacy.pos.z, 0xef4444, 6, 6.0, 0.68);
-        this.emitFloatingNumber(legacy.pos, res.dealt, isCrit ? 'crit' : 'normal', yOff);
         this.audio.playHit(isCrit, legacy.pos);
       }
       if (legacy.bossDef) {
@@ -2507,7 +2270,7 @@ export class GameEngine {
   }
 
   private getFocusedFighter(): FighterRuntime {
-    const found = this._fighterById.get(this.focusedFighterId);
+    const found = this.fighters.find((f) => f.id === this.focusedFighterId);
     if (found && !found.dead) return found;
     return this.playerFighter;
   }
@@ -2520,78 +2283,7 @@ export class GameEngine {
   }
 
   private updateCameraDirector(dt: number, elapsed: number) {
-    // 0. Movie Cutscene Camera Override (30m Sky Lineup Pan & High-Ground Ambush Face Zoom)
-    if (this.cutsceneState) {
-      const cs = this.cutsceneState;
-      const tNorm = THREE.MathUtils.clamp(cs.timer / Math.max(0.1, cs.duration), 0, 1);
-      if (cs.kind === 'sky_lineup') {
-        const cx = cs.targetPos.x;
-        const cy = cs.targetPos.y;
-        const cz = cs.targetPos.z;
-        const panX = THREE.MathUtils.lerp(cx - 24, cx + 24, tNorm);
-        const camZ = cz + 28 - Math.sin(tNorm * Math.PI) * 5;
-        this.camLookTarget.set(panX, cy + 1.2, cz);
-        this.camCurrentPos.set(panX * 0.85 + cx * 0.15, cy + 4.2, camZ);
-        this.camera.position.copy(this.camCurrentPos);
-        this.camera.lookAt(this.camLookTarget);
-        this.pipeline.lighting.updateSunTarget(cx, cz);
-        return;
-      } else {
-        const hero = this._fighterById.get(cs.heroId) || this.playerFighter;
-        if (hero) {
-          if (!cs.dived) {
-            // Dramatic face close-up while perched on high ground
-            const fwdX = Math.sin(hero.yaw);
-            const fwdZ = Math.cos(hero.yaw);
-            this.camLookTarget.set(hero.pos.x, hero.pos.y + 1.55, hero.pos.z);
-            this.camCurrentPos.set(
-              hero.pos.x + fwdX * 3.1 + fwdZ * 1.1,
-              hero.pos.y + 1.9,
-              hero.pos.z + fwdZ * 3.1 - fwdX * 1.1,
-            );
-            this.camera.position.copy(this.camCurrentPos);
-            this.camera.lookAt(this.camLookTarget);
-            this.pipeline.lighting.updateSunTarget(hero.pos.x, hero.pos.z);
-            return;
-          } else {
-            // Follow rocket dive straight into battle!
-            this.camLookTarget.set(hero.pos.x, hero.pos.y + 1.2, hero.pos.z);
-            this.camCurrentPos.x = THREE.MathUtils.damp(this.camCurrentPos.x, hero.pos.x + 9, 8.5, dt);
-            this.camCurrentPos.y = THREE.MathUtils.damp(this.camCurrentPos.y, hero.pos.y + 7.5, 8.5, dt);
-            this.camCurrentPos.z = THREE.MathUtils.damp(this.camCurrentPos.z, hero.pos.z + 11, 8.5, dt);
-            this.camera.position.copy(this.camCurrentPos);
-            this.camera.lookAt(this.camLookTarget);
-            this.pipeline.lighting.updateSunTarget(hero.pos.x, hero.pos.z);
-            return;
-          }
-        }
-      }
-    }
-
-    // 1. Auto-Mode Camera Auto-Switching & Hotspot Director (6.5s interval + smooth circular orbit)
-    if (this.cameraMode !== 'manual') {
-      this.autoOrbitAngle = (this.autoOrbitAngle + dt * 0.28) % (Math.PI * 2);
-    }
-
-    if (this.autoBattle && this.cameraMode !== 'multistream' && this.cameraMode !== 'manual') {
-      this.autoCamTimer += dt;
-      if (this.autoCamTimer >= 6.5) {
-        this.autoCamTimer = 0;
-        const autoAngles: CameraAnglePreset[] = [
-          'orbit',
-          'wide',
-          'lowAngle',
-          'tracking',
-          'skill',
-          'impact',
-          'closeup',
-          'thirdPerson',
-        ];
-        this.autoCamAngleIdx = (this.autoCamAngleIdx + 1) % autoAngles.length;
-        this.baseCameraAngle = autoAngles[this.autoCamAngleIdx];
-      }
-    }
-
+    // 1. Smart Auto-Hotspot Director: holds each clash cleanly for 6.5s+ instead of frantic jumping
     if (this.cameraMode === 'hotspot') {
       this.hotspotSwitchTimer -= dt;
       this.hotspotEvalTimer -= dt;
@@ -2610,12 +2302,10 @@ export class GameEngine {
         }
         const cur = this.getFocusedFighter();
         const curHeat = this.computeFighterHeat(cur);
-        const needSwitch =
-          cur.dead ||
-          (this.hotspotSwitchTimer <= 0 && hottest && hottest.id !== cur.id && (this.autoBattle || maxHeat > curHeat + 10));
+        const needSwitch = cur.dead || (this.hotspotSwitchTimer <= 0 && hottest && hottest.id !== cur.id && maxHeat > curHeat + 14);
         if (hottest && needSwitch) {
           this.focusedFighterId = hottest.id;
-          this.hotspotSwitchTimer = 6.5;
+          this.hotspotSwitchTimer = 6.8;
         }
       }
     }
@@ -2632,28 +2322,29 @@ export class GameEngine {
           : this.baseCameraAngle;
       const angleCfg = CAMERA_ANGLE_CFG[activeAngle];
 
-      // Determine look target (smooth duel framing + Boss head height elevation)
+      // Determine look target (smooth duel framing with crossover hysteresis so close passes never whip)
       let desiredLookX = focus.pos.x;
-      let desiredLookY = focus.pos.y + angleCfg.lookYOffset;
+      const desiredLookY = focus.pos.y + angleCfg.lookYOffset;
       let desiredLookZ = focus.pos.z;
       let oppPos: THREE.Vector3 | null = null;
       let oppDist = 999;
 
       if (this.cameraMode !== 'manual' && focus.targetId) {
-        const tg = this._targetById.get(focus.targetId);
-        if (tg && !tg.dead) {
-          const dSq = (tg.pos.x - focus.pos.x) ** 2 + (tg.pos.z - focus.pos.z) ** 2;
-          if (dSq < ENGINE_TUNING_100.cameraDuelFrameMaxDistSq) {
-            oppPos = tg.pos;
-            oppDist = Math.sqrt(dSq);
-            const distWeight = THREE.MathUtils.clamp((oppDist - 3.5) / 5.5, 0, 1);
-            const oppWeight = (dSq > 900 ? 0.14 : 0.2) * distWeight;
-            desiredLookX = THREE.MathUtils.lerp(focus.pos.x, tg.pos.x, oppWeight);
-            desiredLookZ = THREE.MathUtils.lerp(focus.pos.z, tg.pos.z, oppWeight);
-            if (tg.isBoss && tg.headPos) {
-              const headDiff = Math.max(0, tg.headPos.y - focus.pos.y);
-              desiredLookY += Math.min(5.2, headDiff * 0.28);
+        for (let i = 0; i < this._targetsCache.length; i++) {
+          const tg = this._targetsCache[i];
+          if (tg.id === focus.targetId && !tg.dead) {
+            const dSq =
+              (tg.pos.x - focus.pos.x) ** 2 + (tg.pos.z - focus.pos.z) ** 2;
+            if (dSq < ENGINE_TUNING_100.cameraDuelFrameMaxDistSq) {
+              oppPos = tg.pos;
+              oppDist = Math.sqrt(dSq);
+              // Fade duel weight to 0 below 3.5m so close melee pass-bys never pull camera sideways
+              const distWeight = THREE.MathUtils.clamp((oppDist - 3.5) / 5.5, 0, 1);
+              const oppWeight = (dSq > 900 ? 0.12 : 0.16) * distWeight;
+              desiredLookX = THREE.MathUtils.lerp(focus.pos.x, tg.pos.x, oppWeight);
+              desiredLookZ = THREE.MathUtils.lerp(focus.pos.z, tg.pos.z, oppWeight);
             }
+            break;
           }
         }
       }
@@ -2671,6 +2362,7 @@ export class GameEngine {
           rawDist = angleCfg.dist;
         }
       } else {
+        // Steady 3/4 flanking side-angle relative to duel axis (locked against 180-deg flips at close range)
         if (oppPos && oppDist > 4.2) {
           this.camStableDuelYaw = Math.atan2(oppPos.x - focus.pos.x, oppPos.z - focus.pos.z);
         } else if (!oppPos) {
@@ -2695,14 +2387,13 @@ export class GameEngine {
         useYaw =
           this.directorYaw +
           (activeAngle !== 'thirdPerson' ? angleCfg.yawOffset : 0) +
-          this.autoOrbitAngle +
-          (angleCfg.orbitSpeed !== 0 ? elapsed * angleCfg.orbitSpeed * 0.45 : 0);
+          (angleCfg.orbitSpeed !== 0 ? elapsed * angleCfg.orbitSpeed : 0);
         rawPitch = activeAngle === 'thirdPerson' ? Math.max(0.26, Math.min(0.42, preset.pitch)) : angleCfg.pitch;
         rawDist = activeAngle === 'thirdPerson' ? Math.max(9.0, Math.min(12.0, preset.dist)) : angleCfg.dist;
         rawFov = activeAngle === 'thirdPerson' ? 54 : angleCfg.fov;
       }
 
-      // Smoothly filtered speed, FOV, Giant Boss & Mount distance headroom (Zero Jitter!)
+      // Smoothly filtered speed, FOV, Giant Boss & Mount distance headroom (Zero Jitter, Zero Scene-Cut!)
       const speedHoriz = focus.movement?.speedHoriz || 0;
       this.camSmoothedSpeed = THREE.MathUtils.damp(this.camSmoothedSpeed, speedHoriz, 3.8, dt);
       const speedNorm = THREE.MathUtils.clamp(this.camSmoothedSpeed / 40, 0, 1.0);
@@ -2716,8 +2407,8 @@ export class GameEngine {
         const be = this.enemies.enemies[i];
         if (be.kind === 'boss' && be.state !== 'dead') {
           const bd = Math.hypot(be.pos.x - focus.pos.x, be.pos.z - focus.pos.z);
-          if (bd < 48) {
-            bossFrameAdd = Math.max(bossFrameAdd, THREE.MathUtils.clamp(be.radius * 1.55, 5.5, 11.5));
+          if (bd < 38) {
+            bossFrameAdd = Math.max(bossFrameAdd, THREE.MathUtils.clamp(be.radius * 1.4, 3.8, 7.2));
           }
         }
       }
@@ -2906,7 +2597,6 @@ export class GameEngine {
       }
 
       const timeScale = this.slowMoTimer > 0 ? 0.38 : 1.0;
-      const cpuStart = performance.now();
       this.stepSimulation(dt * timeScale, dt, elapsed);
 
       if (this.cameraMode === 'multistream') {
@@ -2914,19 +2604,14 @@ export class GameEngine {
       } else {
         this.pipeline.renderFrame(this.scene, this.camera);
       }
-      this.cpuFrameAccumMs += performance.now() - cpuStart;
 
       this.fpsSamples++;
       this.fpsAccum += rawDt;
       if (this.fpsAccum >= 0.5) {
         this.currentFps = Math.round(this.fpsSamples / this.fpsAccum);
-        const avgCpuMs = this.cpuFrameAccumMs / Math.max(1, this.fpsSamples);
-        this.currentFrameTimeMs = Math.round(avgCpuMs * 10) / 10;
-        this.currentCapacityFps = Math.min(999, Math.round(1000 / Math.max(0.8, avgCpuMs)));
         this.skillVfx.budget.updateFpsSample(this.currentFps);
         this.fpsSamples = 0;
         this.fpsAccum = 0;
-        this.cpuFrameAccumMs = 0;
       }
 
       if (this.pipeline.isSoftwareGl) {
@@ -2986,72 +2671,6 @@ export class GameEngine {
     }
 
     this.rebuildTargetsCache();
-
-    // Periodic (~5 min) High-Ground Ambush Cutscene & Active Cutscene Step
-    if (!this.cutsceneState) {
-      this.highGroundCooldown -= realDt;
-      if (this.highGroundCooldown <= 0 && !this.pipeline.isSoftwareGl && this.fighters.length > 0) {
-        this.triggerHighGroundAmbushCutscene();
-      }
-    } else {
-      const cs = this.cutsceneState;
-      cs.timer += realDt;
-      if (cs.kind === 'sky_lineup') {
-        for (let i = 0; i < this.fighters.length; i++) {
-          const f = this.fighters[i];
-          if (f.dead) continue;
-          f.animTimer += dt;
-          f.rig.root.position.copy(f.pos);
-          f.rig.root.rotation.y = f.yaw;
-          f.rig.updateAnimation(dt, elapsed, 'fly', f.animTimer, 0.25);
-        }
-        if (cs.timer >= cs.duration) {
-          this.cutsceneState = null;
-          for (let i = 0; i < this.fighters.length; i++) {
-            const f = this.fighters[i];
-            this.vfx.spawnBurst(f.pos.x, f.pos.y, f.pos.z, 0x38bdf8, 6, 6, 0.7);
-          }
-          this.callbacks.onToast?.('Toàn quân xung phong!');
-        }
-        this.updateCameraDirector(realDt, elapsed);
-        this.vfx.update(dt, this.camera.position, elapsed, (id) => this._targetById.get(id)?.pos || null);
-        this.syncHudIfReady(realDt, p);
-        return;
-      } else {
-        const hero = this._fighterById.get(cs.heroId) || p;
-        if (hero) {
-          if (cs.timer < cs.perchTimer) {
-            hero.animTimer += dt;
-            hero.rig.root.position.copy(hero.pos);
-            hero.rig.root.rotation.y = hero.yaw;
-            hero.rig.updateAnimation(dt, elapsed, 'idle', hero.animTimer, 0);
-            this.updateCameraDirector(realDt, elapsed);
-            this.vfx.update(dt, this.camera.position, elapsed, (id) => this._targetById.get(id)?.pos || null);
-            this.syncHudIfReady(realDt, p);
-            return;
-          } else if (!cs.dived) {
-            cs.dived = true;
-            const dx = cs.targetPos.x - hero.pos.x;
-            const dz = cs.targetPos.z - hero.pos.z;
-            const hDist = Math.max(1, Math.hypot(dx, dz));
-            hero.yaw = Math.atan2(dx, dz);
-            hero.movement.isFlying = false;
-            hero.movement.vx = (dx / hDist) * 34;
-            hero.movement.vz = (dz / hDist) * 34;
-            hero.movement.vy = -38;
-            this.combat.startDynamicCombatMove(hero, 'head_stomp', cs.targetPos, 1);
-            this.vfx.spawnBeamStreak(hero.pos.x, hero.pos.y, hero.pos.z, cs.targetPos.x, cs.targetPos.y, cs.targetPos.z, 0xfacc15, 2.2, 0.35);
-          }
-          if (cs.timer >= cs.duration || hero.grounded) {
-            this.vfx.spawnShockwave(hero.pos.x, hero.pos.y + 0.3, hero.pos.z, 0xfacc15, 0.6, 12, 0.5);
-            this.triggerShake(0.32, 0.24);
-            this.cutsceneState = null;
-          }
-        } else {
-          this.cutsceneState = null;
-        }
-      }
-    }
 
     // Step Player Manual Input OR Auto Battle AI
     if (p) {
@@ -3149,7 +2768,7 @@ export class GameEngine {
     );
     this.mountSystem.update(dt, elapsed, this.fighters);
     this.battlefield.update(dt, elapsed, this.fighters, (fId, dmg, label) => {
-      const hitF = this._fighterById.get(fId);
+      const hitF = this.fighters.find((x) => x.id === fId);
       if (!hitF || hitF.dead) return;
       this.applyDamageToAnyTarget(fId, dmg, new THREE.Vector3(0, 0, 1), 0, 'none', false, null, 'monster');
       if (hitF.isPlayer) {
@@ -3175,14 +2794,14 @@ export class GameEngine {
 
     // Step Spirit Beast Summons
     this.combat.updateSummons(dt, this._targetsCache, (tId, dmg, kDir, kForce, eff, crit, ownerId, team) => {
-      const owner = this._fighterById.get(ownerId) || null;
+      const owner = this.fighters.find((f) => f.id === ownerId) || null;
       this.applyDamageToAnyTarget(tId, dmg, kDir, kForce, eff, crit, owner, team);
     });
 
     // Step Sky-Drop Monster Invasion Waves
     this.invasion.update(dt, elapsed, this._targetsCache, this.currentMap.arenaRadius, {
-      onDamageTarget: (tId, dmg, kDir, kForce, eff, crit, _name, team, attackerIsBoss) =>
-        this.applyDamageToAnyTarget(tId, dmg, kDir, kForce, eff, crit, null, team, Boolean(attackerIsBoss)),
+      onDamageTarget: (tId, dmg, kDir, kForce, eff, crit, _name, team) =>
+        this.applyDamageToAnyTarget(tId, dmg, kDir, kForce, eff, crit, null, team),
       onMonsterKilled: () => {},
       onPlaySfx: (k, wPos) => this.dispatchSfx(k, wPos),
       onBossAudio: (stage, kind, isBoss, wPos) => this.audio.director.playBossAudio(stage, kind, isBoss, wPos),
@@ -3196,7 +2815,7 @@ export class GameEngine {
       },
     });
 
-    // Step Legacy & 1,000-Boss System with Distance LOD
+    // Step Legacy & 100-Boss System with Distance LOD
     for (let i = 0; i < this.enemies.enemies.length; i++) {
       const ent = this.enemies.enemies[i];
       if (ent.kind === 'boss' && ent.bossRig) {
@@ -3207,18 +2826,8 @@ export class GameEngine {
 
     if (p) {
       this.enemies.update(dt, elapsed, p.pos, !p.dead, {
-        onDamagePlayer: (amount, knockDir, attackerIsBoss) =>
-          this.applyDamageToAnyTarget(
-            p.id,
-            amount,
-            knockDir,
-            attackerIsBoss ? 22 : 4.5,
-            'none',
-            Boolean(attackerIsBoss),
-            null,
-            'monster',
-            Boolean(attackerIsBoss),
-          ),
+        onDamagePlayer: (amount, knockDir) =>
+          this.applyDamageToAnyTarget(p.id, amount, knockDir, 4.5, 'none', false, null, 'monster'),
         onEnemyKilled: (enemy) => this.handleLegacyEnemyKilled(enemy),
         onPlaySfx: (kind, wPos) => this.dispatchSfx(kind, wPos),
         onBossAudio: (stage, kind, isBoss, wPos) => this.audio.director.playBossAudio(stage, kind, isBoss, wPos),
@@ -3247,7 +2856,6 @@ export class GameEngine {
         Boolean(p.combatMove || p.pendingSkill),
         this.enemies,
         this.invasion,
-        this.battlefield,
         {
           onToast: (m) => this.callbacks.onToast?.(m),
           onRequestBossSpawn: (bId, x, z) => {
@@ -3306,16 +2914,15 @@ export class GameEngine {
       for (let t = 0; t < this._targetsCache.length; t++) {
         const tg = this._targetsCache[t];
         if (tg.dead || tg.team === pr.team) continue;
-        const targetAimY = tg.isBoss && tg.headPos ? tg.headPos.y : tg.pos.y + 1.4;
         const dx = pr.mesh.position.x - tg.pos.x;
-        const dy = pr.mesh.position.y - targetAimY;
+        const dy = pr.mesh.position.y - (tg.pos.y + 1.2);
         const dz = pr.mesh.position.z - tg.pos.z;
-        const hitR = pr.radius + tg.radius + (tg.isBoss ? 2.8 : 0);
-        if (dx * dx + dy * dy + dz * dz < hitR * hitR || (tg.isBoss && dx * dx + dz * dz < hitR * hitR && Math.abs(pr.mesh.position.y - tg.pos.y) < 32)) {
+        const hitR = pr.radius + tg.radius;
+        if (dx * dx + dy * dy + dz * dz < hitR * hitR) {
           pr.active = false;
           pr.mesh.visible = false;
           this._knockVec.set(dx, 0, dz).normalize();
-          const attacker = this._fighterById.get(pr.ownerId) || null;
+          const attacker = this.fighters.find((f) => f.id === pr.ownerId) || null;
           this.applyDamageToAnyTarget(tg.id, pr.damage, this._knockVec, pr.knockback, 'none', false, attacker, pr.team);
           break;
         }
@@ -3323,27 +2930,10 @@ export class GameEngine {
     }
 
     this.vfx.update(dt, this.camera.position, elapsed, (id: string) => {
-      const tg = this._targetById.get(id);
-      if (!tg || tg.dead) return null;
-      return tg.isBoss && tg.headPos ? tg.headPos : tg.pos;
+      const tg = this._targetsCache.find((x) => x.id === id && !x.dead);
+      return tg ? tg.pos : null;
     });
     this.skillVfx.update(dt, elapsed);
-    const nowMs = performance.now();
-    if (this.commentatorIntroSent && nowMs - this.lastArmyClashNoticeAt > 12500) {
-      this.lastArmyClashNoticeAt = nowMs;
-      const bossEnt = this.enemies.enemies.find((e) => e.kind === 'boss' && e.state !== 'dead');
-      const focusHero = this.getFocusedFighter();
-      if (bossEnt) {
-        this.commentator.notifyEvent('boss_intro', { targetName: bossEnt.name });
-      } else if (focusHero?.pendingSkill) {
-        this.commentator.notifyEvent('ultimate_skill', {
-          actorName: focusHero.charDef.name,
-          skillName: focusHero.pendingSkill.name,
-        });
-      } else {
-        this.commentator.notifyEvent('army_clash', { factionName: 'Đại Quân 5 Chiến Khu' });
-      }
-    }
     this.commentator.step();
 
     const camFocus = this.cameraMode === 'manual' ? p : this.getFocusedFighter();
@@ -3400,10 +2990,6 @@ export class GameEngine {
       });
     }
 
-    this.syncHudIfReady(realDt, p);
-  }
-
-  private syncHudIfReady(realDt: number, p: FighterRuntime | undefined) {
     // Throttled React HUD & Projected Speech Bubbles (~8 Hz for smooth FPS)
     this.hudSyncTimer += realDt;
     if (this.hudSyncTimer >= 0.12 && p) {
@@ -3454,11 +3040,12 @@ export class GameEngine {
       };
 
       let targetFrame: TargetFrameInfo | null = null;
-      const lockedCandidate = focus.targetId ? this._targetById.get(focus.targetId) : undefined;
-      const locked = lockedCandidate && !lockedCandidate.dead && lockedCandidate.team !== focus.team ? lockedCandidate : null;
+      const locked = focus.targetId
+        ? this._targetsCache.find((t) => t.id === focus.targetId && !t.dead && t.team !== focus.team)
+        : null;
       const lockedOrNearest = locked || this.findNearestHostileForPlayer(30);
       if (lockedOrNearest) {
-        const fighterMatch = this._fighterById.get(lockedOrNearest.id);
+        const fighterMatch = this.fighters.find((f) => f.id === lockedOrNearest.id);
         targetFrame = {
           name: lockedOrNearest.name,
           subtitle: fighterMatch
@@ -3495,7 +3082,7 @@ export class GameEngine {
       const pm = p.movement;
       const lockedTarget =
         pm.pursuitActive && pm.lockedTargetId
-          ? this._targetById.get(pm.lockedTargetId) || null
+          ? this._targetsCache.find((t) => t.id === pm.lockedTargetId && !t.dead)
           : null;
       const moveStateText = pm.godModeTimer > 0
         ? 'THẦN HÀNH VÔ CỰC'
@@ -3536,8 +3123,6 @@ export class GameEngine {
         biome,
         biomeLabel: this.terrain.getBiomeLabel(biome),
         fps: this.currentFps,
-        frameTimeMs: this.currentFrameTimeMs,
-        capacityFps: this.currentCapacityFps,
         drawCalls: this.pipeline.renderer.info.render.calls,
         triangles: this.pipeline.renderer.info.render.triangles,
         isSoftwareGl: this.pipeline.isSoftwareGl,
@@ -3657,25 +3242,6 @@ export class GameEngine {
         capturedTowersTeamB: this.battlefield.structures.filter((s) => s.kind === 'watchtower' && s.capturedBy === 'teamB').length,
         destroyedStructuresCount: this.battlefield.structures.filter((s) => s.destroyed).length,
         activeTacticName: this.ai.getTacticForFighter(focus).nameVi,
-        cutscene: this.cutsceneState
-          ? {
-              active: true,
-              kind: this.cutsceneState.kind,
-              title:
-                this.cutsceneState.kind === 'sky_lineup'
-                  ? 'CẢNH ĐIỆN ẢNH · DÀN HÀNG 30M TRÊN KHÔNG'
-                  : 'CẢNH ĐIỆN ẢNH · ĐỨNG CAO QUAN SÁT & PHỤC KÍCH',
-              subtitle:
-                this.cutsceneState.kind === 'sky_lineup'
-                  ? 'Camera lướt ngang qua toàn bộ đội hình Đại Tướng trước giờ xung trận'
-                  : this.cutsceneState.dived
-                    ? 'Lao thẳng xuống chiến trường!'
-                    : 'Zoom cận cảnh gương mặt trên điểm cao...',
-              heroName: this.cutsceneState.heroName,
-              heroLine: this.cutsceneState.heroLine,
-              remainingSec: Math.max(0, Math.ceil(this.cutsceneState.duration - this.cutsceneState.timer)),
-            }
-          : null,
       });
     }
   }
@@ -3953,17 +3519,8 @@ export class GameEngine {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('resize', this.onResize);
-    window.visualViewport?.removeEventListener('resize', this.onResize);
     window.removeEventListener('pointerdown', this.onGlobalAudioUnlock);
     window.removeEventListener('touchstart', this.onGlobalAudioUnlock);
-    if (this.resizeObserver) {
-      this.resizeObserver.disconnect();
-      this.resizeObserver = null;
-    }
-    if (this.dprMediaQuery) {
-      this.dprMediaQuery.removeEventListener('change', this.onDprChange);
-      this.dprMediaQuery = null;
-    }
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
 

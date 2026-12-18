@@ -109,8 +109,6 @@ const INITIAL_HUD: HudSnapshot = {
   biome: 'citadel',
   biomeLabel: 'Thành Trì Cổ Đại · CITADEL',
   fps: 60,
-  frameTimeMs: 3.5,
-  capacityFps: 285,
   drawCalls: 0,
   triangles: 0,
   isSoftwareGl: false,
@@ -159,8 +157,8 @@ const INITIAL_HUD: HudSnapshot = {
     title: 'Rồng Lửa Ba Đầu Tối Cổ',
     category: 'Rồng Hủy Diệt',
     phaseTitle: 'Giai Đoạn I · Khởi Đầu',
-    hp: 1680000,
-    maxHp: 1680000,
+    hp: 16800,
+    maxHp: 16800,
     phase: 1,
     defeated: false,
   },
@@ -285,7 +283,7 @@ export default function App() {
     const engine = new GameEngine(mount, DEFAULT_APPEARANCE, {
       onHudUpdate: (snapshot) => setHud(snapshot),
       onFloatingDamage: (dmg) => {
-        setFloatingDmgs((prev) => [...prev.slice(-18), dmg]);
+        setFloatingDmgs((prev) => [...prev.slice(-14), dmg]);
       },
       onSpeechBubbles: (bubbles) => setSpeechBubbles(bubbles),
       onEnemyDefeated: (kind, xp, gold, name) => {
@@ -321,7 +319,7 @@ export default function App() {
     if (floatingDmgs.length === 0) return;
     const id = window.setInterval(() => {
       const now = performance.now();
-      setFloatingDmgs((prev) => prev.filter((d) => now - d.createdAt < 950));
+      setFloatingDmgs((prev) => prev.filter((d) => now - d.createdAt < 850));
     }, 150);
     return () => window.clearInterval(id);
   }, [floatingDmgs.length]);
@@ -591,21 +589,21 @@ export default function App() {
       {hud.cameraMode !== 'multistream' && (
         <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
           {floatingDmgs.map((d) => {
-            const bloodCls =
+            const colorCls =
               d.kind === 'crit'
-                ? 'dmg-blood-crit'
+                ? 'text-amber-300 text-2xl font-extrabold'
                 : d.kind === 'magic'
-                  ? 'dmg-blood-magic'
+                  ? 'text-sky-300 text-lg font-bold'
                   : d.kind === 'heal'
-                    ? 'dmg-blood-heal'
+                    ? 'text-emerald-400 text-lg font-bold'
                     : d.kind === 'playerHit'
-                      ? 'dmg-blood-boss'
-                      : 'dmg-blood-normal';
+                      ? 'text-rose-400 text-lg font-bold'
+                      : 'text-[#efe6cf] text-base font-bold';
             return (
               <div
                 key={d.id}
-                className={`absolute dmg-pop-blood select-none ${bloodCls}`}
-                style={{ left: d.x, top: d.y - 34 }}
+                className={`absolute font-mono-tabular drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] -translate-x-1/2 -translate-y-1/2 transition-transform duration-500 ${colorCls}`}
+                style={{ left: d.x, top: d.y - 24 }}
               >
                 {d.amount}
               </div>
@@ -763,9 +761,7 @@ export default function App() {
               </div>
               <div className="flex items-center justify-between font-mono-tabular text-[#a99a7c]">
                 <span>ATK {hud.attackPower} · Đại lục 7km</span>
-                <span className="text-emerald-300 font-bold">
-                  {hud.fps} FPS · ~{hud.capacityFps ?? 285} cap ({hud.frameTimeMs ?? 3.5}ms)
-                </span>
+                <span>{hud.fps} FPS</span>
               </div>
             </div>
           </div>
@@ -881,20 +877,6 @@ export default function App() {
                   SLOW-MO
                 </span>
               )}
-              <button
-                onClick={() => engineRef.current?.triggerSkyLineupCutscene()}
-                className="px-2 py-0.5 rounded bg-[#182232] hover:bg-[#223047] border border-amber-400/50 text-[10px] font-bold text-amber-200"
-                title="Dàn đội hình 2 hàng trên không 30m trước khi giao chiến"
-              >
-                Dàn Hàng 30m
-              </button>
-              <button
-                onClick={() => engineRef.current?.triggerHighGroundAmbushCutscene()}
-                className="px-2 py-0.5 rounded bg-[#2a1522] hover:bg-[#3e1e32] border border-rose-400/50 text-[10px] font-bold text-rose-200"
-                title="Đứng trên cao quan sát & thoại điện ảnh trước khi lao xuống"
-              >
-                Đứng Cao Phục Kích
-              </button>
             </div>
 
             {hud.activeSkillBanner && (
@@ -948,35 +930,12 @@ export default function App() {
                     </button>
                   </div>
                 </div>
-                <div className="mt-1 text-[11px] font-semibold text-sky-200 truncate">
-                  Nhiệm vụ {hud.activeScenario.missionIndex ?? 1}/{hud.activeScenario.missionsTotal ?? 200}:{' '}
-                  {hud.activeScenario.missionTitle || hud.activeScenario.objectiveLabel}
-                </div>
                 <div className="mt-1 h-1.5 w-full rounded-sm bg-[#161c28] overflow-hidden">
                   <div
                     className="h-full bg-amber-400 transition-all duration-150"
                     style={{ width: `${hud.activeScenario.progressPct}%` }}
                   />
                 </div>
-                {hud.activeScenario.wallActive && (
-                  <div className="mt-1.5 rounded bg-[#241214]/90 border border-rose-400/55 px-2 py-1">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-rose-200">
-                      <span>{hud.activeScenario.wallName || 'Tường Thành Cổ'} — Phá để gọi Boss!</span>
-                      <span className="font-mono-tabular">
-                        {Math.round(hud.activeScenario.wallHp).toLocaleString('vi-VN')} /{' '}
-                        {Math.round(hud.activeScenario.wallMaxHp).toLocaleString('vi-VN')}
-                      </span>
-                    </div>
-                    <div className="mt-1 h-1.5 w-full rounded-sm bg-[#110a0b] overflow-hidden">
-                      <div
-                        className="h-full bg-rose-500 transition-all duration-150"
-                        style={{
-                          width: `${Math.max(0, Math.min(100, (hud.activeScenario.wallHp / Math.max(1, hud.activeScenario.wallMaxHp)) * 100))}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
                 <div className="mt-1 flex items-center justify-between text-[10px] text-slate-300">
                   <span>Di chuyển: {hud.activeScenario.movementModeLabel}</span>
                   <span className={hud.activeScenario.twistTriggered ? 'text-rose-300 font-bold' : 'text-slate-400'}>
@@ -1125,7 +1084,7 @@ export default function App() {
                 onClick={() => setOpenModal((m) => (m === 'bosses' ? 'none' : 'bosses'))}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border border-rose-500/70 bg-[#2a1216]/95 hover:bg-[#3f1920] text-xs font-bold text-rose-200 transition-colors whitespace-nowrap"
               >
-                <Crown className="w-3.5 h-3.5 text-rose-400" /> 1.000 Boss ({hud.defeatedBossCount})
+                <Crown className="w-3.5 h-3.5 text-rose-400" /> 100 Boss ({hud.defeatedBossCount})
               </button>
 
               <button
@@ -1252,26 +1211,6 @@ export default function App() {
             )}
           </div>
         </>
-      )}
-
-      {hud.cutscene?.active && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-28 z-30 flex flex-col items-center px-4">
-          <div className="sro-panel rounded-xl px-6 py-3.5 border-2 border-amber-300/80 bg-[#0b0f18]/92 max-w-2xl text-center shadow-2xl">
-            <div className="flex items-center justify-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-amber-300">
-              <span>{hud.cutscene.title}</span>
-              <span className="font-mono-tabular text-sky-300">· {hud.cutscene.remainingSec}s</span>
-            </div>
-            <div className="text-xs text-slate-300 mt-1">{hud.cutscene.subtitle}</div>
-            {hud.cutscene.heroLine && (
-              <div className="mt-2 rounded-lg bg-rose-950/55 border border-rose-400/50 px-4 py-2">
-                <div className="text-[11px] font-bold text-amber-300">{hud.cutscene.heroName}</div>
-                <div className="font-display text-lg font-extrabold text-white mt-0.5">
-                  &ldquo;{hud.cutscene.heroLine}&rdquo;
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
       )}
 
       {hud.victoryBanner && (
