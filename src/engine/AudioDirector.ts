@@ -347,12 +347,7 @@ export class AudioDirector {
     },
   ) {
     const key = `wp_${family}_${event}`;
-    const cooldown =
-      event === 'weapon_hit' || event === 'light_attack'
-        ? 35
-        : event === 'weapon_clash'
-          ? 42
-          : 55;
+    const cooldown = event === 'weapon_hit' || event === 'light_attack' ? 35 : 55;
 
     this.markCombatActivity(3.0);
     const spec = WEAPON_PROFILES[family];
@@ -360,19 +355,14 @@ export class AudioDirector {
     const speedMult = opts?.swingSpeed ?? 1.0;
     const pitchJitter = (0.94 + Math.random() * 0.12) * (1 + (combo - 1) * 0.06) * speedMult;
 
-    const isCritOrUlt =
-      event === 'critical_hit' ||
-      event === 'ultimate_attack' ||
-      event === 'perfect_parry' ||
-      event === 'weapon_clash';
+    const isCritOrUlt = event === 'critical_hit' || event === 'ultimate_attack' || event === 'perfect_parry';
     const bus = event === 'ultimate_attack' ? 'skills' : isCritOrUlt || event.includes('hit') ? 'combat' : 'weapons';
-    const dur = event === 'ultimate_attack' ? 0.72 : event === 'weapon_charge' ? 0.45 : event === 'weapon_clash' ? 0.38 : 0.28;
+    const dur = event === 'ultimate_attack' ? 0.72 : event === 'weapon_charge' ? 0.45 : 0.28;
 
     const route = this.mixer.allocateRoute(bus, dur, {
       priority: event === 'ultimate_attack' ? 9 : isCritOrUlt ? 8 : 6,
       throttleKey: key,
       throttleMs: cooldown,
-      reverbSend: event === 'weapon_clash' || event === 'perfect_parry' ? 0.42 : undefined,
       ...opts,
     });
     if (!route) return;
@@ -411,16 +401,11 @@ export class AudioDirector {
     // 3. Shield Block / Perfect Parry / Weapon Clash / Weapon Break
     if (event === 'shield_block' || event === 'perfect_parry' || event === 'weapon_clash' || event === 'weapon_break') {
       const isParry = event === 'perfect_parry';
-      const isClash = event === 'weapon_clash';
       if (isParry) this.music.triggerStinger('parry');
-      const ringHz = isParry ? 2550 : isClash ? 2180 : 620;
-      this.spawnMetallicShimmer(ctx, input, now, ringHz * pitch, isParry || isClash ? 0.42 : 0.25, isParry ? 0.24 : isClash ? 0.22 : 0.14);
-      if (isClash || isParry) {
-        this.spawnMetallicShimmer(ctx, input, now, 3260 * pitch, 0.28, 0.16);
-        this.spawnMetallicShimmer(ctx, input, now, 1340 * pitch, 0.32, 0.14);
-      }
-      this.spawnToneSweep(ctx, input, now, isParry ? 440 : isClash ? 360 : 210, 62, 0.18, 'triangle', isClash ? 0.2 : 0.16);
-      this.spawnFilteredNoise(ctx, input, now, 0.14, 'highpass', 1800, 750, isClash ? 0.17 : 0.12);
+      const ringHz = isParry ? 2450 : event === 'weapon_clash' ? 1980 : 620;
+      this.spawnMetallicShimmer(ctx, input, now, ringHz * pitch, isParry ? 0.42 : 0.25, isParry ? 0.18 : 0.13);
+      this.spawnToneSweep(ctx, input, now, isParry ? 420 : 210, 62, 0.18, 'triangle', 0.16);
+      this.spawnFilteredNoise(ctx, input, now, 0.12, 'highpass', 1800, 750, 0.11);
       return;
     }
 

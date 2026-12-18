@@ -64,8 +64,6 @@ export interface InvasionMonster {
   xpReward: number;
   goldReward: number;
   skyWhistlePlayed?: boolean;
-  skillCursor?: number;
-  pendingBossSkill?: 'shockwave_slam' | 'meteor_storm' | 'inferno_barrage' | 'abyssal_vortex' | 'leap_crash' | 'frost_lightning_ring';
 }
 
 interface MonsterSpec {
@@ -95,7 +93,7 @@ export const MONSTER_SPECS: MonsterSpec[] = [
   { kind: 'stone_golem', name: 'Người Đá Khổng Lồ', isBoss: false, hp: 220000, atk: 185, speed: 8.6, range: 5.2, radius: 2.7, primaryHex: 0x57534e, accentHex: 0x292524, glowHex: 0xf59e0b, scale: 3.1, xp: 1200, gold: 750 },
   { kind: 'fire_monster', name: 'Quái Vật Lửa Khổng Lồ', isBoss: false, hp: 132000, atk: 165, speed: 10.6, range: 10.5, radius: 2.0, primaryHex: 0x9a3412, accentHex: 0x450a0a, glowHex: 0xff6b2b, scale: 2.55, xp: 950, gold: 600 },
   { kind: 'ice_monster', name: 'Quái Vật Băng Khổng Lồ', isBoss: false, hp: 144000, atk: 158, speed: 10.0, range: 10.5, radius: 2.05, primaryHex: 0x0369a1, accentHex: 0xe0f2fe, glowHex: 0x7dd3fc, scale: 2.6, xp: 950, gold: 600 },
-  { kind: 'ancient_boss', name: 'Ancient Boss · Chúa Tể Vực Thẳm', isBoss: true, hp: 2400000, atk: 310, speed: 15.6, range: 12.6, radius: 6.2, primaryHex: 0x18181b, accentHex: 0xf59e0b, glowHex: 0xe11d48, scale: 7.2, xp: 9000, gold: 6500 },
+  { kind: 'ancient_boss', name: 'Ancient Boss · Chúa Tể Vực Thẳm', isBoss: true, hp: 2400000, atk: 310, speed: 11.8, range: 12.2, radius: 6.2, primaryHex: 0x18181b, accentHex: 0xf59e0b, glowHex: 0xe11d48, scale: 7.2, xp: 9000, gold: 6500 },
 ];
 
 export interface InvasionCallbacks {
@@ -486,14 +484,13 @@ export class MonsterInvasionManager {
       state: 'falling',
       stateTimer: 0,
       attackCooldown: 0,
-      specialCooldown: spec.isBoss ? 1.8 : 3.5 + Math.random() * 2,
+      specialCooldown: 3.5 + Math.random() * 2,
       hitFlash: 0,
       stunTimer: 0,
       slowTimer: 0,
       deathFadeTimer: 0,
       xpReward: Math.round(spec.xp * scaleMult),
       goldReward: Math.round(spec.gold * scaleMult),
-      skillCursor: 0,
     });
   }
 
@@ -703,69 +700,27 @@ export class MonsterInvasionManager {
         m.yaw = Math.atan2(dx, dz);
 
         if (m.state === 'hunt') {
-          const bossSkillRange = m.isBoss ? 48 : 14;
-          if (m.specialCooldown <= 0 && bestDist < bossSkillRange) {
+          if (m.specialCooldown <= 0 && bestDist < 12) {
             m.state = 'cast_skill';
-            m.stateTimer = m.isBoss ? 0.48 : 0.55;
-            m.specialCooldown = m.isBoss ? 2.8 : 5.5;
-            if (m.isBoss) {
-              const kit: NonNullable<InvasionMonster['pendingBossSkill']>[] = [
-                'shockwave_slam',
-                'meteor_storm',
-                'inferno_barrage',
-                'abyssal_vortex',
-                'leap_crash',
-                'frost_lightning_ring',
-              ];
-              const cur = (m.skillCursor ?? 0) % kit.length;
-              m.skillCursor = cur + 1;
-              m.pendingBossSkill = kit[cur];
-              if (m.pendingBossSkill === 'leap_crash') {
-                const len = Math.max(0.01, bestDist);
-                m.velY = 18.5;
-                m.vel.x += (dx / len) * 28;
-                m.vel.z += (dz / len) * 28;
-                this.vfx.spawnTelegraph(nearest.pos.x, nearest.pos.y, nearest.pos.z, 10.5, 0.48, 0xf59e0b);
-              } else if (m.pendingBossSkill === 'meteor_storm' || m.pendingBossSkill === 'abyssal_vortex') {
-                this.vfx.spawnTelegraph(nearest.pos.x, nearest.pos.y, nearest.pos.z, 10.5, 0.48, 0xe11d48);
-              } else {
-                this.vfx.spawnTelegraph(m.pos.x, m.pos.y, m.pos.z, 11.5, 0.48, 0xef4444);
-              }
-            } else {
-              this.vfx.spawnTelegraph(m.pos.x, m.pos.y, m.pos.z, 4.2, 0.55, 0xef4444);
-            }
+            m.stateTimer = 0.55;
+            m.specialCooldown = m.isBoss ? 4.5 : 7.0;
+            this.vfx.spawnTelegraph(m.pos.x, m.pos.y, m.pos.z, m.isBoss ? 6.8 : 4.0, 0.55, 0xef4444);
             cb.onBossAudio?.('charge', m.kind, m.isBoss, m.pos);
           } else if (bestDist <= m.attackRange + nearest.radius * 0.5) {
             if (m.attackCooldown <= 0) {
               m.state = 'windup';
-              m.stateTimer = m.isBoss ? 0.34 : 0.38;
+              m.stateTimer = 0.38;
               cb.onBossAudio?.('attack', m.kind, m.isBoss, m.pos);
-            } else if (m.isBoss || m.moveSpeed >= 9.5) {
-              // Active circling / jumping during cooldown so monsters & bosses never freeze!
-              const len = Math.max(0.01, bestDist);
-              const strafeSign = (Math.floor(elapsed * 0.7) + i) % 2 === 0 ? 1 : -1;
-              const spd = m.moveSpeed * (m.slowTimer > 0 ? 0.5 : 0.72);
-              m.pos.x += ((-dz / len) * strafeSign) * spd * dt;
-              m.pos.z += ((dx / len) * strafeSign) * spd * dt;
-              if (m.isBoss && m.pos.y <= groundY + 0.15 && Math.random() < 0.85 * dt) {
-                m.velY = 14.5;
-                m.vel.x += (dx / len) * 14;
-                m.vel.z += (dz / len) * 14;
-              }
             }
           } else {
-            const spd = m.moveSpeed * (m.slowTimer > 0 ? 0.5 : m.isBoss ? 1.25 : 1.05);
-            const len = Math.max(0.01, bestDist);
-            m.pos.x += (dx / len) * spd * dt;
-            m.pos.z += (dz / len) * spd * dt;
-            // Fast Boss / Giant Monster leap pursuit when closing gaps or chasing flyers
-            if (m.pos.y <= groundY + 0.15 && ((m.isBoss && (bestDist > 10 || nearest.pos.y - m.pos.y > 4) && Math.random() < 1.8 * dt) || (!m.isBoss && bestDist > 16 && Math.random() < 0.45 * dt))) {
-              m.velY = m.isBoss ? 18.0 : 12.0;
-              m.vel.x += (dx / len) * (m.isBoss ? 24 : 14);
-              m.vel.z += (dz / len) * (m.isBoss ? 24 : 14);
-              if (m.isBoss) {
-                this.vfx.spawnShockwave(m.pos.x, groundY, m.pos.z, 0xf59e0b, 0.8, 7.5, 0.4);
-              }
+            const spd = m.moveSpeed * (m.slowTimer > 0 ? 0.5 : 1.0);
+            m.pos.x += (dx / bestDist) * spd * dt;
+            m.pos.z += (dz / bestDist) * spd * dt;
+            // Fast Boss / Giant Monster leap pursuit when closing wide gaps
+            if (m.isBoss && bestDist > 15 && m.pos.y <= groundY + 0.1 && Math.random() < 1.2 * dt) {
+              m.velY = 16.5;
+              m.vel.x += (dx / bestDist) * 18;
+              m.vel.z += (dz / bestDist) * 18;
             }
           }
         } else if (m.state === 'windup') {
@@ -773,7 +728,7 @@ export class MonsterInvasionManager {
           if (m.stateTimer <= 0) {
             m.state = 'attack';
             m.stateTimer = 0.25;
-            m.attackCooldown = m.isBoss ? 0.95 : 1.35;
+            m.attackCooldown = m.isBoss ? 1.15 : 1.4;
             if (m.kind === 'dragon' || m.kind === 'fire_monster' || m.kind === 'ice_monster') {
               const spd = 19;
               this.vfx.spawnProjectile(
@@ -790,7 +745,7 @@ export class MonsterInvasionManager {
                 'monster',
                 3.5,
               );
-            } else if (bestDist <= m.attackRange + nearest.radius + 1.8) {
+            } else if (bestDist <= m.attackRange + nearest.radius + 1.4) {
               this._tmpDir.set(dx / Math.max(0.01, bestDist), 0, dz / Math.max(0.01, bestDist));
               cb.onDamageTarget(
                 nearest.id,
@@ -798,7 +753,7 @@ export class MonsterInvasionManager {
                 this._tmpDir,
                 m.isBoss ? 18.0 : 4.2,
                 m.kind === 'shadow_beast' ? 'slow' : 'none',
-                m.isBoss && Math.random() < 0.35,
+                m.isBoss && Math.random() < 0.3,
                 m.name,
                 'monster',
                 m.isBoss,
@@ -809,69 +764,16 @@ export class MonsterInvasionManager {
           m.stateTimer -= dt;
           if (m.stateTimer <= 0) {
             m.state = 'hunt';
-            const bossSkill = m.isBoss ? m.pendingBossSkill || 'shockwave_slam' : 'shockwave_slam';
-            const radius = m.isBoss ? 13.5 : 5.4;
-            let centerX = m.pos.x;
-            let centerZ = m.pos.z;
-
-            if (m.isBoss && bossSkill === 'meteor_storm') {
-              centerX = nearest.pos.x;
-              centerZ = nearest.pos.z;
-              for (let k = 0; k < 5; k++) {
-                const ang = (k / 5) * Math.PI * 2;
-                const mx = centerX + (k === 0 ? 0 : Math.cos(ang) * 5.5);
-                const mz = centerZ + (k === 0 ? 0 : Math.sin(ang) * 5.5);
-                const my = this.terrain.getHeightAt(mx, mz);
-                this.vfx.spawnLightningBolt(mx, my, mz, 0xf97316);
-                this.vfx.spawnGroundCrack(mx, my, mz, 5.2, true);
-                this.vfx.spawnBurst(mx, my + 1.4, mz, 0xfacc15, 16, 9, 1.3);
-              }
-              cb.onPlaySfx('explosion', nearest.pos);
-            } else if (m.isBoss && bossSkill === 'inferno_barrage') {
-              for (let k = 0; k < 6; k++) {
-                const ang = m.yaw + (k - 2.5) * 0.24;
-                this.vfx.spawnProjectile(
-                  m.pos.x + Math.sin(ang) * 2.2,
-                  m.pos.y + 4.4,
-                  m.pos.z + Math.cos(ang) * 2.2,
-                  Math.sin(ang) * 22,
-                  -0.4,
-                  Math.cos(ang) * 22,
-                  0xf43f5e,
-                  Math.round(m.attackDamage * 0.72),
-                  true,
-                  m.id,
-                  'monster',
-                  14.0,
-                );
-              }
-              cb.onPlaySfx('flame', m.pos);
-            } else if (m.isBoss && bossSkill === 'abyssal_vortex') {
-              centerX = nearest.pos.x;
-              centerZ = nearest.pos.z;
-              const cy = this.terrain.getHeightAt(centerX, centerZ);
-              this.vfx.spawnVortex(centerX, cy, centerZ, 0xa855f7, 7.5, 14, 1.2);
-              this.vfx.spawnEnergyDome(centerX, cy, centerZ, 0x9333ea, 10.5, 0.75);
-              cb.onPlaySfx('storm', nearest.pos);
-            } else if (m.isBoss && bossSkill === 'frost_lightning_ring') {
-              this.vfx.spawnShockwave(m.pos.x, m.pos.y, m.pos.z, 0x38bdf8, 1.0, radius, 0.6);
-              this.vfx.spawnTimeFreezeDome(m.pos.x, m.pos.y, m.pos.z, radius * 0.75);
-              this.vfx.spawnLightningBolt(nearest.pos.x, nearest.pos.y, nearest.pos.z, 0x38bdf8);
-              cb.onPlaySfx('thunder', m.pos);
-            } else {
-              // shockwave_slam or leap_crash
-              this.vfx.spawnShockwave(m.pos.x, m.pos.y, m.pos.z, m.isBoss ? 0xe11d48 : 0xf97316, 0.8, radius, 0.55);
-              this.vfx.spawnGroundCrack(m.pos.x, m.pos.y, m.pos.z, radius * 0.7, m.isBoss);
-              this.vfx.spawnBurst(m.pos.x, m.pos.y + 1.6, m.pos.z, 0xff5722, 24, 8.5, 1.15);
-              cb.onPlaySfx(m.kind === 'ice_monster' ? 'frost' : 'flame', m.pos);
-            }
-
+            const radius = m.isBoss ? 9.5 : 5.2;
+            this.vfx.spawnShockwave(m.pos.x, m.pos.y, m.pos.z, m.isBoss ? 0xe11d48 : 0xf97316, 0.8, radius, 0.5);
+            this.vfx.spawnBurst(m.pos.x, m.pos.y + 1.6, m.pos.z, 0xff5722, 22, 8, 1.1);
             cb.onBossAudio?.(m.isBoss ? 'ultimate' : 'special', m.kind, m.isBoss, m.pos);
+            cb.onPlaySfx(m.kind === 'ice_monster' ? 'frost' : 'flame', m.pos);
             for (let t = 0; t < targets.length; t++) {
               const tg = targets[t];
               if (tg.dead || tg.team === 'monster') continue;
-              const tdx = tg.pos.x - centerX;
-              const tdz = tg.pos.z - centerZ;
+              const tdx = tg.pos.x - m.pos.x;
+              const tdz = tg.pos.z - m.pos.z;
               const td = Math.hypot(tdx, tdz);
               if (td <= radius + tg.radius) {
                 this._tmpDir.set(tdx / Math.max(0.01, td), 0, tdz / Math.max(0.01, td));

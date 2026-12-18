@@ -1762,8 +1762,6 @@ export default function App() {
         onClose={() => setOpenModal('none')}
         quests={quests}
         onClaimReward={handleClaimQuest}
-        activeScenario={hud.activeScenario}
-        onStartScenario={(scenarioId) => engineRef.current?.startScenarioById(scenarioId)}
       />
 
       <SkillLibraryModal

@@ -263,7 +263,6 @@ export class GameEngine {
   private currentFrameTimeMs = 3.5;
   private currentCapacityFps = 285;
   private autoCamTimer = 0;
-  private nextAutoCamSwitchSec = 20;
   private autoCamAngleIdx = 0;
   private dmgSeq = 1;
   private currentQuality: GraphicsQuality = 'high';
@@ -550,10 +549,21 @@ export class GameEngine {
           }
         }
       },
-      onCameraEvent: (caster, _hint, _duration, slowMo) => {
-        if ((caster.isPlayer || caster.id === this.focusedFighterId) && slowMo && this.slowMoCooldown <= 0) {
-          this.slowMoTimer = 0.22;
-          this.slowMoCooldown = 3.5;
+      onCameraEvent: (caster, hint, duration, slowMo) => {
+        if (this.cameraMode === 'manual') {
+          if (caster.isPlayer && slowMo && this.slowMoCooldown <= 0) {
+            this.slowMoTimer = 0.22;
+            this.slowMoCooldown = 3.5;
+          }
+          return;
+        }
+        if (this.cameraMode !== 'multistream' && caster.id === this.focusedFighterId && hint === 'ultimate') {
+          this.transientCamAngle = hint;
+          this.transientCamTimer = Math.min(duration, 1.35);
+          if (slowMo && this.slowMoCooldown <= 0) {
+            this.slowMoTimer = 0.22;
+            this.slowMoCooldown = 3.5;
+          }
         }
       },
       onSkillStageAudio: (stage, skill, pos) => {
@@ -2229,8 +2239,6 @@ export class GameEngine {
         fighter.velY = fighter.movement.vy;
         fighter.silenceTimer = 0;
         fighter.stunTimer = 0;
-        fighter.aiPhase = 'PURSUIT';
-        fighter.aiPhaseTimer = 5.0;
         fighter.animState = 'knockback';
         fighter.animTimer = 0;
         this.vfx.spawnShockwave(fighter.pos.x, fighter.pos.y + 0.4, fighter.pos.z, 0xb91c1c, 0.5, 5.8, 0.4);
@@ -2560,16 +2568,15 @@ export class GameEngine {
       }
     }
 
-    // 1. Auto-Mode Camera Auto-Switching & Hotspot Director (15-30s calm interval + smooth circular orbit)
+    // 1. Auto-Mode Camera Auto-Switching & Hotspot Director (6.5s interval + smooth circular orbit)
     if (this.cameraMode !== 'manual') {
       this.autoOrbitAngle = (this.autoOrbitAngle + dt * 0.28) % (Math.PI * 2);
     }
 
     if (this.autoBattle && this.cameraMode !== 'multistream' && this.cameraMode !== 'manual') {
       this.autoCamTimer += dt;
-      if (this.autoCamTimer >= this.nextAutoCamSwitchSec) {
+      if (this.autoCamTimer >= 6.5) {
         this.autoCamTimer = 0;
-        this.nextAutoCamSwitchSec = 16 + Math.random() * 12; // 16-28s strictly inside 15-30s
         const autoAngles: CameraAnglePreset[] = [
           'orbit',
           'wide',
@@ -2608,7 +2615,7 @@ export class GameEngine {
           (this.hotspotSwitchTimer <= 0 && hottest && hottest.id !== cur.id && (this.autoBattle || maxHeat > curHeat + 10));
         if (hottest && needSwitch) {
           this.focusedFighterId = hottest.id;
-          this.hotspotSwitchTimer = 18 + Math.random() * 10; // 18-28s strictly inside 15-30s
+          this.hotspotSwitchTimer = 6.5;
         }
       }
     }
@@ -3199,59 +3206,39 @@ export class GameEngine {
     }
 
     if (p) {
-      this.enemies.update(
-        dt,
-        elapsed,
-        p.pos,
-        !p.dead,
-        {
-          onDamagePlayer: (amount, knockDir, attackerIsBoss) =>
-            this.applyDamageToAnyTarget(
-              p.id,
-              amount,
-              knockDir,
-              attackerIsBoss ? 22 : 4.5,
-              'none',
-              Boolean(attackerIsBoss),
-              null,
-              'monster',
-              Boolean(attackerIsBoss),
-            ),
-          onDamageTarget: (targetId, amount, knockDir, attackerIsBoss) =>
-            this.applyDamageToAnyTarget(
-              targetId,
-              amount,
-              knockDir,
-              attackerIsBoss ? 22 : 4.5,
-              'none',
-              Boolean(attackerIsBoss),
-              null,
-              'monster',
-              Boolean(attackerIsBoss),
-            ),
-          onEnemyKilled: (enemy) => this.handleLegacyEnemyKilled(enemy),
-          onPlaySfx: (kind, wPos) => this.dispatchSfx(kind, wPos),
-          onBossAudio: (stage, kind, isBoss, wPos) => this.audio.director.playBossAudio(stage, kind, isBoss, wPos),
-          onBossPhaseChange: (bossDef, phase) => {
-            this.triggerShake(0.42, 0.36);
-            const ph = bossDef.phases[phase - 1];
-            this.voice.speakBossEvent(
-              bossDef,
-              'phase_change',
-              (line) => {
-                this.voiceLineText = line;
-              },
-              p.pos,
-            );
-            this.commentator.notifyEvent('boss_spawn', {
-              targetName: `${bossDef.name} — Phase ${phase}`,
-            });
-            this.callbacks.onToast?.(`${bossDef.name} — Phase ${phase}: ${ph?.titleVi || 'Thức Tỉnh'}!`);
-          },
+      this.enemies.update(dt, elapsed, p.pos, !p.dead, {
+        onDamagePlayer: (amount, knockDir, attackerIsBoss) =>
+          this.applyDamageToAnyTarget(
+            p.id,
+            amount,
+            knockDir,
+            attackerIsBoss ? 22 : 4.5,
+            'none',
+            Boolean(attackerIsBoss),
+            null,
+            'monster',
+            Boolean(attackerIsBoss),
+          ),
+        onEnemyKilled: (enemy) => this.handleLegacyEnemyKilled(enemy),
+        onPlaySfx: (kind, wPos) => this.dispatchSfx(kind, wPos),
+        onBossAudio: (stage, kind, isBoss, wPos) => this.audio.director.playBossAudio(stage, kind, isBoss, wPos),
+        onBossPhaseChange: (bossDef, phase) => {
+          this.triggerShake(0.42, 0.36);
+          const ph = bossDef.phases[phase - 1];
+          this.voice.speakBossEvent(
+            bossDef,
+            'phase_change',
+            (line) => {
+              this.voiceLineText = line;
+            },
+            p.pos,
+          );
+          this.commentator.notifyEvent('boss_spawn', {
+            targetName: `${bossDef.name} — Phase ${phase}`,
+          });
+          this.callbacks.onToast?.(`${bossDef.name} — Phase ${phase}: ${ph?.titleVi || 'Thức Tỉnh'}!`);
         },
-        this.camera.position,
-        this._targetsCache,
-      );
+      });
 
       this.battleDirector.update(
         dt,

@@ -710,39 +710,12 @@ export class CombatSystem {
               ? 'airborne'
               : 'none';
         applyDamageFn(target.id, dmg, this._knock, move.knockForce, eff, isCrit, f);
-
-        const isMidAirClash =
-          !f.grounded ||
-          f.movement.isFlying ||
-          f.pos.y - this.terrain.getHeightAt(f.pos.x, f.pos.z) > 1.8 ||
-          target.pos.y - this.terrain.getHeightAt(target.pos.x, target.pos.z) > 1.8;
-        const isWeaponClash = isMidAirClash || (!target.isBoss && Math.random() < 0.62);
-
-        if (isWeaponClash) {
-          const mx = (f.pos.x + target.pos.x) * 0.5;
-          const my = (f.pos.y + target.pos.y) * 0.5 + 1.25;
-          const mz = (f.pos.z + target.pos.z) * 0.5;
-          this.callbacks.onWeaponAudio?.(f, 'weapon_clash', target.pos, {
-            comboStep: f.combatMoveComboStep,
-            swingSpeed: 1.18,
-            material: 'shield',
-          });
-          // Crisp golden-white steel spark burst + cross-slash aerial shockwave at clash point
-          this.vfx.spawnBurst(mx, my, mz, 0xfef08a, isMidAirClash ? 14 : 9, 10.5, 0.9);
-          this.vfx.spawnShockwave(mx, my, mz, isMidAirClash ? 0x38bdf8 : 0xfbbf24, 0.35, isMidAirClash ? 4.4 : 3.2, 0.28);
-          if (isMidAirClash) {
-            this.vfx.spawnSlashArc(mx, my, mz, f.yaw, 0.72, 0xffffff, wp.trailWidth * 1.1, 3.8, 12, 0.26);
-            this.vfx.spawnSlashArc(mx, my, mz, f.yaw + Math.PI * 0.5, -0.72, col, wp.trailWidth, 3.6, 12, 0.26);
-          }
-        } else {
-          this.callbacks.onWeaponAudio?.(
-            f,
-            isCrit ? 'critical_hit' : 'weapon_hit',
-            target.pos,
-            { material: target.isBoss ? 'stone' : 'armor' },
-          );
-        }
-
+        this.callbacks.onWeaponAudio?.(
+          f,
+          isCrit ? 'critical_hit' : 'weapon_hit',
+          target.pos,
+          { material: target.isBoss ? 'stone' : 'flesh' },
+        );
         // Authentic crimson RPG blood splash + weapon spark burst!
         this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.25, target.pos.z, 0xb91c1c, 9, 8.5, 0.82);
         this.vfx.spawnBurst(target.pos.x, target.pos.y + 1.15, target.pos.z, 0xef4444, 6, 6.2, 0.68);

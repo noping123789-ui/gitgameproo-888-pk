@@ -165,28 +165,28 @@ export class AIController {
     }
 
     // 2. Airborne 3D Combat & Air Chase
-    if ((f.movement.isFlying || selfAirborne) && dist < 8.5) {
-      if (f.aerialComboStep >= 2 && (f.combatMoveCooldowns['dive_attack'] || 0) <= 0 && Math.random() < 0.25) {
-        return combat.startDynamicCombatMove(f, 'dive_attack', aimPos, combo);
-      }
-      return combat.startDynamicCombatMove(
-        f,
-        f.movement.isFlying ? 'flying_attack' : 'aerial_combo',
-        aimPos,
-        combo,
-      );
+    if (f.movement.isFlying && dist < 7.0) {
+      return combat.startDynamicCombatMove(f, 'flying_attack', aimPos, combo);
     }
-    if ((targetAirborne || (!f.grounded && dist > 6)) && dist < 34 && (f.combatMoveCooldowns['air_chase'] || 0) <= 0) {
+    if (targetAirborne && dist < 26 && (f.combatMoveCooldowns['air_chase'] || 0) <= 0) {
       return combat.startDynamicCombatMove(f, 'air_chase', aimPos, combo);
     }
+    if (selfAirborne) {
+      if (f.aerialComboStep >= 2 && dist < 7.2 && (f.combatMoveCooldowns['dive_attack'] || 0) <= 0) {
+        return combat.startDynamicCombatMove(f, 'dive_attack', aimPos, combo);
+      }
+      if (dist < 6.4) {
+        return combat.startDynamicCombatMove(f, 'aerial_combo', aimPos, combo);
+      }
+    }
 
-    // 3. Gap Closers & Throwing Weapon Throws (5.8m - 32m) — ZERO Teleport / Xuyên Không!
-    if (dist > 5.8 && dist < 32.0) {
-      const gapMoves: CombatMoveId[] = ['dash_slash', 'air_chase', 'flying_attack', 'grapple_attack', 'sliding_attack', 'weapon_throw'];
+    // 3. Gap Closers & Throwing Weapon Throws (6m - 24m) — ZERO Teleport / Xuyên Không!
+    if (dist > 6.0 && dist < 24.0) {
+      const gapMoves: CombatMoveId[] = ['dash_slash', 'grapple_attack', 'air_chase', 'sliding_attack', 'weapon_throw'];
       const avail = gapMoves.filter((id) => (f.combatMoveCooldowns[id] || 0) <= 0);
-      if (avail.length > 0 && Math.random() < 0.72) {
+      if (avail.length > 0 && Math.random() < 0.58) {
         const picked = avail[Math.floor(Math.random() * avail.length)];
-        return combat.startDynamicCombatMove(f, picked, aimPos, combo);
+        return combat.startDynamicCombatMove(f, picked, target.pos, combo);
       }
     }
 
@@ -542,18 +542,12 @@ export class AIController {
     // -------------------------------------------------------------------------
     // Autonomous 3-Phase High-Speed Combat Loop: CLASH <-> BREAKAWAY <-> PURSUIT
     // -------------------------------------------------------------------------
-    // Immediately snap out of breakaway if knocked far apart so fighters ALWAYS rush back into combat!
-    if (f.knockSlideTimer > 0.05 || (dist > 9.5 && f.aiPhase === 'BREAKAWAY' && f.aiPhaseTimer < 0.8)) {
-      f.aiPhase = 'PURSUIT';
-      f.aiPhaseTimer = 4.5;
-    }
-
     f.aiPhaseTimer -= dt;
     if (f.aiPhase === 'CLASH') {
       if (
         f.movement.isFlying &&
-        dist < 7.5 &&
-        target.pos.y - f.pos.y < 2.2 &&
+        dist < 10.5 &&
+        target.pos.y - f.pos.y < 3.0 &&
         f.movement.spiralTimer <= 0 &&
         f.movement.worldTravelTimer <= 0 &&
         f.movement.hoverTimer <= 0 &&
@@ -562,10 +556,10 @@ export class AIController {
         f.movement.isFlying = false;
       }
 
-      if (dist > 8.8) {
+      if (dist > ENGINE_TUNING_100.pursuitEngageMinDist) {
         f.aiPhase = 'PURSUIT';
-        f.aiPhaseTimer = 4.8;
-      } else if (f.aiPhaseTimer <= 0 && dist < 14 && Math.random() < 0.35) {
+        f.aiPhaseTimer = 4.2;
+      } else if (f.aiPhaseTimer <= 0 && dist < 16) {
         f.aiPhase = 'BREAKAWAY';
         f.aiPhaseTimer =
           ENGINE_TUNING_100.breakawayDurationMinSec +
@@ -611,11 +605,11 @@ export class AIController {
     } else if (f.aiPhase === 'BREAKAWAY') {
       if (
         f.aiPhaseTimer <= 0 ||
-        dist >= 11.5 ||
-        (dist >= 8.5 && Math.random() < 0.14)
+        dist >= ENGINE_TUNING_100.breakawayTargetMaxDist ||
+        (dist >= ENGINE_TUNING_100.breakawayTargetMinDist && Math.random() < 0.04)
       ) {
         f.aiPhase = 'PURSUIT';
-        f.aiPhaseTimer = 5.0;
+        f.aiPhaseTimer = 4.8;
         f.yaw = desiredYaw;
       } else {
         f.aiState = 'RETREAT';
@@ -627,7 +621,7 @@ export class AIController {
           escZ = -f.pos.z / radial;
           f.dodgeDir.set(escX, 0, escZ);
         }
-        if (this.movementEngine && dist < 9.5) {
+        if (this.movementEngine && dist < ENGINE_TUNING_100.breakawayTargetMinDist) {
           this._yawRef.yaw = Math.atan2(escX, escZ);
           if (f.movement.cooldowns[8] <= 0 && Math.random() < 0.14) {
             this.movementEngine.executeMovementSkill(f.movement, 'lightning_dash', f.pos, this._yawRef, obstacles);
@@ -650,7 +644,7 @@ export class AIController {
         return;
       }
     } else if (f.aiPhase === 'PURSUIT') {
-      if (dist <= 6.2 || f.aiPhaseTimer <= 0) {
+      if (dist <= 7.5 || f.aiPhaseTimer <= 0) {
         f.aiPhase = 'CLASH';
         f.aiPhaseTimer =
           ENGINE_TUNING_100.breakawayMinIntervalSec +
@@ -715,8 +709,8 @@ export class AIController {
       }
     }
 
-    // Mid-range dynamic gap-closers & aerial leaps while pursuing back into combat
-    if (dist > 5.8 && dist < 36 && !f.combatMove && Math.random() < 0.28) {
+    // Mid-range dynamic gap-closers & aerial leaps while pursuing
+    if (dist > 6.2 && dist < 32 && !f.combatMove && Math.random() < 0.15) {
       this.tryPickDynamicCombatMove(f, target, dist, combat);
     }
 
@@ -733,28 +727,25 @@ export class AIController {
         tHint,
         obstacles,
         dt,
-        dist > 6.5 || f.aiPhase === 'PURSUIT',
+        dist > engageRange * 1.05 || f.aiPhase === 'PURSUIT',
       );
       f.yaw = this._yawRef.yaw;
-      if (dist > 11 && f.movement.cooldowns[15] <= 0 && !f.movement.pursuitActive) {
+      if (dist > 22 && f.movement.cooldowns[15] <= 0 && !f.movement.pursuitActive) {
         this.movementEngine.executeMovementSkill(f.movement, 'hunter_pursuit', f.pos, this._yawRef, obstacles, tHint);
-      } else if (dist > 9 && f.movement.cooldowns[0] <= 0 && f.movement.superSpeedTimer <= 0) {
-        this.movementEngine.executeMovementSkill(f.movement, 'super_speed', f.pos, this._yawRef, obstacles, tHint);
-      } else if (dist > 8 && f.movement.grounded && f.movement.cooldowns[2] <= 0 && Math.random() < 0.14) {
+      } else if (dist > 8 && f.movement.grounded && f.movement.cooldowns[2] <= 0 && Math.random() < 0.065) {
         this.movementEngine.executeMovementSkill(f.movement, 'super_jump', f.pos, this._yawRef, obstacles, tHint);
-      } else if (dist > 10 && f.movement.cooldowns[1] <= 0 && Math.random() < 0.06) {
+      } else if (dist > 14 && f.movement.grounded && f.movement.cooldowns[1] <= 0 && Math.random() < 0.016) {
         this.movementEngine.executeMovementSkill(f.movement, 'free_flight', f.pos, this._yawRef, obstacles, tHint);
         if (f.movement.isFlying) {
-          f.movement.flightBurstTimer = 3.4;
-          f.movement.vy = Math.max(f.movement.vy, 11.5);
+          f.movement.flightBurstTimer = 3.0;
         }
-      } else if (dist > 12 && f.movement.cooldowns[14] <= 0 && Math.random() < 0.05) {
+      } else if (dist > 18 && f.movement.cooldowns[14] <= 0 && Math.random() < 0.018) {
         this.movementEngine.executeMovementSkill(f.movement, 'spiral_flight', f.pos, this._yawRef, obstacles, tHint);
       }
       if (
         f.movement.isFlying &&
-        dist < 6.8 &&
-        target.pos.y - f.pos.y < 1.5 &&
+        dist < 8.5 &&
+        target.pos.y - f.pos.y < 1.8 &&
         f.movement.flightBurstTimer <= 0 &&
         f.movement.spiralTimer <= 0
       ) {

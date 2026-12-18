@@ -11,7 +11,6 @@ export interface CrowdUnit {
   y: number;
   z: number;
   vx: number;
-  vy: number;
   vz: number;
   yaw: number;
   radius: number;
@@ -172,7 +171,6 @@ export class CrowdInstancer {
         y,
         z,
         vx: 0,
-        vy: 0,
         vz: 0,
         yaw: ang + Math.PI,
         radius: 0.65,
@@ -209,7 +207,6 @@ export class CrowdInstancer {
         y,
         z,
         vx: 0,
-        vy: 0,
         vz: 0,
         yaw: ang + Math.PI,
         radius: 0.95 * sc,
@@ -341,20 +338,14 @@ export class CrowdInstancer {
         u.yaw = Math.atan2(dx, dz);
         const reach = u.radius + nearestEnemy.radius + 1.1;
         if (d > reach) {
-          const spd = u.isBoss ? 14.5 : 11.4;
+          const spd = u.isBoss ? 12.2 : 10.6;
           u.vx += ((dx / d) * spd - u.vx) * Math.min(1, dt * 6);
           u.vz += ((dz / d) * spd - u.vz) * Math.min(1, dt * 6);
-          if (u.isBoss && u.vy === 0 && d > 10 && Math.random() < 0.75 * dt) {
-            u.vy = 15.5;
-          }
         } else if (u.attackCd <= 0) {
           u.attackCd = 0.65 + Math.random() * 0.45;
           u.swingTimer = 0.28;
           nearestEnemy.vx += (dx / d) * (u.isBoss ? 14.5 : 3.5);
           nearestEnemy.vz += (dz / d) * (u.isBoss ? 14.5 : 3.5);
-          if (u.isBoss && u.vy === 0 && Math.random() < 0.35) {
-            u.vy = 11.5;
-          }
         }
       } else {
         // Converge toward battle center
@@ -363,8 +354,8 @@ export class CrowdInstancer {
         const d = Math.hypot(dx, dz);
         if (d > 8) {
           u.yaw = Math.atan2(dx, dz);
-          u.vx += ((dx / d) * (u.isBoss ? 13.5 : 9.6) - u.vx) * Math.min(1, dt * 4);
-          u.vz += ((dz / d) * (u.isBoss ? 13.5 : 9.6) - u.vz) * Math.min(1, dt * 4);
+          u.vx += ((dx / d) * (u.isBoss ? 11.2 : 8.8) - u.vx) * Math.min(1, dt * 4);
+          u.vz += ((dz / d) * (u.isBoss ? 11.2 : 8.8) - u.vz) * Math.min(1, dt * 4);
         }
       }
 
@@ -374,20 +365,11 @@ export class CrowdInstancer {
       u.vz *= 0.9;
 
       const isAerialUnit = !u.isBoss && i % 6 === 0;
-      if ((i & 1) === this.frameParity || isAerialUnit || u.vy !== 0) {
+      if ((i & 1) === this.frameParity || isAerialUnit) {
         const groundY = this.terrain.getHeightAt(u.x, u.z);
-        if (isAerialUnit) {
-          u.y = groundY + 5.4 + Math.sin(elapsed * 2.4 + u.seed) * 3.8;
-        } else if (u.vy !== 0 || u.y > groundY + 0.05) {
-          u.vy -= 28 * dt;
-          u.y += u.vy * dt;
-          if (u.y <= groundY) {
-            u.y = groundY;
-            u.vy = 0;
-          }
-        } else {
-          u.y = groundY;
-        }
+        u.y = isAerialUnit
+          ? groundY + 4.2 + Math.sin(elapsed * 2.4 + u.seed) * 3.1
+          : groundY;
       }
 
       const bob = isAerialUnit ? 0 : Math.abs(Math.sin(elapsed * 8.5 + u.seed)) * (u.isBoss ? 0.35 : 0.14);

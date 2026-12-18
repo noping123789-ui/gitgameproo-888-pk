@@ -3,7 +3,6 @@ import { BossAnimState } from './AnimationDatabase';
 import { BossAudioStage } from './AudioTypes';
 import { BOSS_BY_ID, BOSS_DATABASE, BossDefinition, BossSkillMove } from './BossDatabase';
 import { BossRig, createBossRig } from './BossRig';
-import type { DamageableTarget } from './CombatSystem';
 import { AudioKind } from './types_bridge';
 import { ARENA_CENTER, TerrainSystem } from './terrain';
 import { ProceduralTextureSet } from './textures';
@@ -61,7 +60,6 @@ export interface EnemyEntity {
 
 export interface EnemyCallbacks {
   onDamagePlayer: (amount: number, knockDir: THREE.Vector3, attackerIsBoss?: boolean) => void;
-  onDamageTarget?: (targetId: string, amount: number, knockDir: THREE.Vector3, attackerIsBoss?: boolean) => void;
   onEnemyKilled: (enemy: EnemyEntity) => void;
   onPlaySfx: (kind: AudioKind, worldPos?: THREE.Vector3) => void;
   onBossAudio?: (stage: BossAudioStage, kind: EnemyKind, isBoss: boolean, worldPos: THREE.Vector3) => void;
@@ -151,8 +149,7 @@ export class EnemyManager {
     ];
     wraithSpawns.forEach(([x, z], idx) => this.createWraith(`wraith-${idx}`, x, z));
 
-    // 4. Giant Flagship Bosses at Frontline Clash Zone & Coliseum Center (uses 100-Boss Rig System!)
-    this.spawnLegendaryBoss('boss-001', 26, 86, false);
+    // 4. Giant Flagship Boss at Coliseum Center (uses 100-Boss Rig System!)
     this.spawnLegendaryBoss('boss-012', ARENA_CENTER.x, ARENA_CENTER.y, false);
   }
 
@@ -196,23 +193,23 @@ export class EnemyManager {
       maxHp: bossDef.maxHp,
       attackDamage: bossDef.attackDamage,
       defense: bossDef.defense,
-      moveSpeed: Math.max(15.2, bossDef.moveSpeed * 1.28),
-      aggroRange: Math.max(260, bossDef.aggroRange),
+      moveSpeed: Math.max(10.8, bossDef.moveSpeed),
+      aggroRange: Math.max(85, bossDef.aggroRange),
       attackRange: Math.max(bossDef.attackRange * 1.85, 11.5),
       radius: Math.max(5.5, bossDef.anatomy.widthMeters * 0.65),
       spawnPos: new THREE.Vector3(x, y, z),
       pos: new THREE.Vector3(x, y, z),
       vel: new THREE.Vector3(),
       yaw: 0,
-      state: 'chase',
+      state: 'patrol',
       stateTimer: 0,
-      attackCooldown: 0.4,
+      attackCooldown: 0,
       respawnTimer: 0,
       hitFlash: 0,
       slowTimer: 0,
       stunTimer: 0,
       phase: 1,
-      specialCooldown: 1.8,
+      specialCooldown: 3.5,
       pendingSkill: null,
       pendingTarget: new THREE.Vector3(),
       xpReward: bossDef.xpReward,
@@ -684,54 +681,7 @@ export class EnemyManager {
     playerAlive: boolean,
     cb: EnemyCallbacks,
     cameraPos?: THREE.Vector3,
-    targets?: DamageableTarget[],
   ) {
-    const dealHitToTarget = (
-      targetId: string | null,
-      amount: number,
-      knockDir: THREE.Vector3,
-      isBossAtk: boolean,
-    ) => {
-      if (targetId && cb.onDamageTarget) {
-        cb.onDamageTarget(targetId, amount, knockDir, isBossAtk);
-      } else {
-        cb.onDamagePlayer(amount, knockDir, isBossAtk);
-      }
-    };
-
-    const applyAoeToTargets = (
-      cx: number,
-      cz: number,
-      rad: number,
-      amount: number,
-      isBossAtk: boolean,
-      fallbackDirX: number,
-      fallbackDirZ: number,
-      pullInward = false,
-    ) => {
-      if (targets && targets.length > 0 && cb.onDamageTarget) {
-        for (let t = 0; t < targets.length; t++) {
-          const tg = targets[t];
-          if (tg.dead || tg.team === 'monster') continue;
-          const tdx = tg.pos.x - cx;
-          const tdz = tg.pos.z - cz;
-          const td = Math.hypot(tdx, tdz);
-          if (td <= rad + tg.radius) {
-            const len = Math.max(0.01, td);
-            this.tmpVec.set(
-              pullInward ? -tdx / len : tdx / len,
-              0,
-              pullInward ? -tdz / len : tdz / len,
-            );
-            cb.onDamageTarget(tg.id, amount, this.tmpVec, isBossAtk);
-          }
-        }
-      } else if (Math.hypot(playerPos.x - cx, playerPos.z - cz) < rad) {
-        this.tmpVec.set(fallbackDirX, 0, fallbackDirZ).normalize();
-        cb.onDamagePlayer(amount, this.tmpVec, isBossAtk);
-      }
-    };
-
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (e.state === 'dead') {
@@ -797,53 +747,33 @@ export class EnemyManager {
         }
       }
 
-      // Pick nearest living hero target across the battlefield (never ignore the other 29 heroes!)
-      let targetPos = playerPos;
-      let targetId: string | null = playerAlive ? 'player' : null;
-      let hasLivingHero = playerAlive;
-      let bestDist = playerAlive ? Math.hypot(playerPos.x - e.pos.x, playerPos.z - e.pos.z) : Infinity;
-
-      if (targets && targets.length > 0) {
-        for (let t = 0; t < targets.length; t++) {
-          const tg = targets[t];
-          if (tg.dead || tg.team === 'monster' || tg.isStealthed) continue;
-          const d = Math.hypot(tg.pos.x - e.pos.x, tg.pos.z - e.pos.z);
-          if (d < bestDist) {
-            bestDist = d;
-            targetPos = tg.pos;
-            targetId = tg.id;
-            hasLivingHero = true;
-          }
-        }
-      }
-
-      const dx = targetPos.x - e.pos.x;
-      const dz = targetPos.z - e.pos.z;
-      const distToPlayer = hasLivingHero ? bestDist : 9999;
+      const dx = playerPos.x - e.pos.x;
+      const dz = playerPos.z - e.pos.z;
+      const distToPlayer = Math.hypot(dx, dz);
       const distToSpawn = Math.hypot(e.pos.x - e.spawnPos.x, e.pos.z - e.spawnPos.z);
 
       const speedMult = e.slowTimer > 0 ? 0.45 : 1.0;
 
-      if (!hasLivingHero || (e.kind !== 'boss' && distToSpawn > e.aggroRange * 2.4)) {
+      if (!playerAlive || distToSpawn > e.aggroRange * (e.kind === 'boss' ? 6.5 : 2.1)) {
         e.state = 'patrol';
       }
 
       if (e.kind === 'boss' && ((e.knockdownTimer ?? 0) > 0 || (e.getUpTimer ?? 0) > 0)) {
         // Boss pauses pursuit/attacks briefly while downed or getting back up
       } else if (e.state === 'patrol') {
-        e.bossAnimState = e.kind === 'boss' ? 'walk' : 'idle';
+        e.bossAnimState = 'idle';
         const patrolAngle = elapsed * 0.45 + i * 1.8;
-        const px = e.spawnPos.x + Math.cos(patrolAngle) * (e.kind === 'boss' ? 14 : 3.5);
-        const pz = e.spawnPos.z + Math.sin(patrolAngle) * (e.kind === 'boss' ? 14 : 3.5);
+        const px = e.spawnPos.x + Math.cos(patrolAngle) * 3.5;
+        const pz = e.spawnPos.z + Math.sin(patrolAngle) * 3.5;
         const pdx = px - e.pos.x;
         const pdz = pz - e.pos.z;
         const pd = Math.hypot(pdx, pdz);
         if (pd > 0.4) {
-          e.pos.x += (pdx / pd) * (e.moveSpeed * 0.55) * dt;
-          e.pos.z += (pdz / pd) * (e.moveSpeed * 0.55) * dt;
+          e.pos.x += (pdx / pd) * (e.moveSpeed * 0.35) * dt;
+          e.pos.z += (pdz / pd) * (e.moveSpeed * 0.35) * dt;
           e.yaw = Math.atan2(pdx, pdz);
         }
-        if (hasLivingHero && distToPlayer < e.aggroRange) {
+        if (playerAlive && distToPlayer < e.aggroRange) {
           e.state = 'chase';
           if (e.kind === 'boss') {
             e.bossAnimState = 'roar';
@@ -861,22 +791,22 @@ export class EnemyManager {
         e.bossAnimState =
           Math.abs(yawDelta) > 0.35
             ? 'turn'
-            : e.phase >= 2 || distToPlayer > 11
+            : e.phase >= 2 || distToPlayer > 14
               ? 'run'
               : 'walk';
 
-        // Unique 100-Boss Multi-Skill Kit Execution (19 distinct Boss skills including 10 colossal skills)
-        if (e.kind === 'boss' && e.bossDef && e.specialCooldown <= 0 && distToPlayer < 58) {
+        // Unique 100-Boss Multi-Skill Kit Execution (19 distinct Boss skills including 10 new colossal skills)
+        if (e.kind === 'boss' && e.bossDef && e.specialCooldown <= 0 && distToPlayer < 42) {
           const skills = e.bossDef.skills;
           const cursor = (e.skillCursor ?? 0) % skills.length;
           e.skillCursor = cursor + 1;
           const chosen = skills[cursor];
           e.pendingSkill = chosen.kind;
           e.pendingSkillMeta = chosen;
-          e.pendingTarget.copy(targetPos);
+          e.pendingTarget.copy(playerPos);
           e.state = 'windup';
-          e.stateTimer = Math.max(0.4, chosen.windupSec * (e.phase === 3 ? 0.72 : 0.9));
-          e.specialCooldown = Math.max(2.2, chosen.cooldownSec * (e.phase === 3 ? 0.52 : e.phase === 2 ? 0.65 : 0.78));
+          e.stateTimer = Math.max(0.45, chosen.windupSec * (e.phase === 3 ? 0.72 : 1.0));
+          e.specialCooldown = chosen.cooldownSec * (e.phase === 3 ? 0.65 : e.phase === 2 ? 0.8 : 1.0);
           e.bossAnimState = e.phase === 3 ? 'roar' : 'skill_cast';
           cb.onBossAudio?.('charge', e.kind, true, e.pos);
 
@@ -897,48 +827,31 @@ export class EnemyManager {
             chosen.kind === 'chain_prison' ||
             chosen.kind === 'shadow_eclipse_bind'
           ) {
-            this.vfx.spawnTelegraph(targetPos.x, targetPos.y, targetPos.z, chosen.radius * 0.72, e.stateTimer, chosen.colorHex);
+            this.vfx.spawnTelegraph(playerPos.x, playerPos.y, playerPos.z, chosen.radius * 0.72, e.stateTimer, chosen.colorHex);
           }
         } else if (distToPlayer <= e.attackRange) {
           if (e.attackCooldown <= 0) {
             e.state = 'windup';
-            e.stateTimer = e.kind === 'wolf' ? 0.32 : e.kind === 'boss' ? 0.52 : 0.44;
+            e.stateTimer = e.kind === 'wolf' ? 0.32 : e.kind === 'boss' ? 0.62 : 0.48;
             e.pendingSkill = 'cleave';
             e.pendingSkillMeta = undefined;
-            e.pendingTarget.copy(targetPos);
+            e.pendingTarget.copy(playerPos);
             e.bossAnimState = e.phase >= 2 ? 'heavy_attack' : 'attack';
             cb.onBossAudio?.('attack', e.kind, e.kind === 'boss', e.pos);
-          } else if (e.kind === 'boss') {
-            // Active strafe + predatory hop while waiting for swing cooldown (never stand frozen!)
-            const strafeSign = ((Math.floor(elapsed * 0.65) + i) % 2 === 0) ? 1 : -1;
-            const len = Math.max(0.01, distToPlayer);
-            const sx = (-dz / len) * strafeSign;
-            const sz = (dx / len) * strafeSign;
-            const strafeSpd = e.moveSpeed * speedMult * 0.72;
-            e.pos.x += sx * strafeSpd * dt;
-            e.pos.z += sz * strafeSpd * dt;
-            e.bossAnimState = 'run';
-            if ((e.velY ?? 0) <= 0.1 && e.pos.y <= this.terrain.getHeightAt(e.pos.x, e.pos.z) + 0.15 && Math.random() < 0.75 * dt) {
-              e.velY = 14.2;
-              e.vel.x += (dx / len) * 14;
-              e.vel.z += (dz / len) * 14;
-              e.bossAnimState = 'takeoff';
-            }
           }
         } else {
-          const spd = e.moveSpeed * speedMult * (e.kind === 'boss' ? 1.38 : 1.08);
+          const spd = e.moveSpeed * speedMult * (e.kind === 'boss' ? 1.25 : 1.0);
           const dirX = dx / Math.max(0.01, distToPlayer);
           const dirZ = dz / Math.max(0.01, distToPlayer);
           e.pos.x += dirX * spd * dt;
           e.pos.z += dirZ * spd * dt;
-          // High-speed colossal Boss leap pursuit when closing mid/long range or chasing airborne heroes
-          const bossGrounded = (e.velY ?? 0) <= 0.1 && e.pos.y <= this.terrain.getHeightAt(e.pos.x, e.pos.z) + 0.2;
-          if (e.kind === 'boss' && bossGrounded && (distToPlayer > 11 || targetPos.y - e.pos.y > 4) && Math.random() < 1.85 * dt) {
-            e.velY = 18.5;
-            e.vel.x += dirX * 26;
-            e.vel.z += dirZ * 26;
+          // High-speed colossal Boss leap pursuit when closing long range
+          if (e.kind === 'boss' && distToPlayer > 16 && (e.velY ?? 0) <= 0.1 && Math.random() < 1.25 * dt) {
+            e.velY = 16.5;
+            e.vel.x += dirX * 22;
+            e.vel.z += dirZ * 22;
             e.bossAnimState = 'takeoff';
-            this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, 0xf59e0b, 1.0, 9.5, 0.45);
+            this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, 0xf59e0b, 1.0, 9.0, 0.45);
           }
         }
       } else if (e.state === 'windup') {
@@ -984,7 +897,10 @@ export class EnemyManager {
             this.vfx.spawnBurst(e.pos.x, e.pos.y + 1.0, e.pos.z, skColor, 30, 10, 1.5);
             cb.onBossAudio?.(e.phase >= 2 ? 'ultimate' : 'special', e.kind, true, e.pos);
             cb.onPlaySfx(e.pendingSkill === 'freeze_field' ? 'frost' : 'flame', e.pos);
-            applyAoeToTargets(e.pos.x, e.pos.z, rad, dmg, e.kind === 'boss', dx, dz);
+            if (distToPlayer < rad) {
+              this.tmpVec.set(dx, 0, dz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'lightning' || e.pendingSkill === 'chaos_meteor') {
             const tx = e.pendingTarget.x;
             const tz = e.pendingTarget.z;
@@ -995,7 +911,10 @@ export class EnemyManager {
             this.vfx.spawnBurst(tx, ty + 1.2, tz, skColor, 26, 9, 1.4);
             cb.onBossAudio?.('ultimate', e.kind, true, e.pendingTarget);
             cb.onPlaySfx('storm', e.pendingTarget);
-            applyAoeToTargets(tx, tz, hitRad, dmg, e.kind === 'boss', targetPos.x - tx, targetPos.z - tz);
+            if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < hitRad) {
+              this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'void_ambush') {
             // High-speed physical shadow lunge (NO Xuyên Không / NO position teleport)
             const lungeDirX = dx / Math.max(0.01, distToPlayer);
@@ -1004,9 +923,12 @@ export class EnemyManager {
             e.vel.z = lungeDirZ * 36;
             e.velY = 10.5;
             this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, skColor, 1.0, 9.0, 0.45);
-            this.vfx.spawnBeamStreak(e.pos.x, e.pos.y + 3.2, e.pos.z, targetPos.x, targetPos.y + 1.5, targetPos.z, skColor, 1.4, 0.35);
+            this.vfx.spawnBeamStreak(e.pos.x, e.pos.y + 3.2, e.pos.z, playerPos.x, playerPos.y + 1.5, playerPos.z, skColor, 1.4, 0.35);
             cb.onBossAudio?.('special', e.kind, true, e.pos);
-            applyAoeToTargets(e.pos.x, e.pos.z, rad + 3.0, dmg, e.kind === 'boss', lungeDirX, lungeDirZ);
+            if (distToPlayer < rad + 3.0) {
+              this.tmpVec.set(lungeDirX, 0, lungeDirZ);
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'clone_summon') {
             this.vfx.spawnBurst(e.pos.x, e.pos.y + 3.6, e.pos.z, skColor, 28, 9, 1.3);
             cb.onBossAudio?.('special', e.kind, true, e.pos);
@@ -1019,9 +941,10 @@ export class EnemyManager {
               }
             }
           } else if (e.pendingSkill === 'meteor_barrage') {
-            // NEW SKILL 1: 5 cascading meteor strikes toward & around target
+            // NEW SKILL 1: 5 cascading meteor strikes toward & around player
             cb.onBossAudio?.('ultimate', e.kind, true, e.pendingTarget);
             cb.onPlaySfx('explosion', e.pendingTarget);
+            let hit = false;
             for (let m = 0; m < 5; m++) {
               const ang = (m / 5) * Math.PI * 2;
               const mx = e.pendingTarget.x + (m === 0 ? 0 : Math.cos(ang) * 5.2);
@@ -1030,7 +953,11 @@ export class EnemyManager {
               this.vfx.spawnLightningBolt(mx, my, mz, skColor);
               this.vfx.spawnGroundCrack(mx, my, mz, 5.2, true);
               this.vfx.spawnBurst(mx, my + 1.5, mz, skColor, 18, 9.5, 1.4);
-              applyAoeToTargets(mx, mz, 6.0, dmg, e.kind === 'boss', targetPos.x - mx, targetPos.z - mz);
+              if (!hit && Math.hypot(playerPos.x - mx, playerPos.z - mz) < 6.0) {
+                hit = true;
+                this.tmpVec.set(playerPos.x - mx, 0, playerPos.z - mz).normalize();
+                cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+              }
             }
           } else if (e.pendingSkill === 'void_vortex_pull') {
             // NEW SKILL 2: Swirling gravity vortex + inward burst
@@ -1042,7 +969,10 @@ export class EnemyManager {
             this.vfx.spawnShockwave(tx, ty, tz, skColor, rad * 0.9, 1.2, 0.55);
             cb.onBossAudio?.('special', e.kind, true, e.pendingTarget);
             cb.onPlaySfx('storm', e.pendingTarget);
-            applyAoeToTargets(tx, tz, rad * 0.85, dmg, e.kind === 'boss', tx - targetPos.x, tz - targetPos.z, true);
+            if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.85) {
+              this.tmpVec.set(tx - playerPos.x, 0, tz - playerPos.z).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'earth_shatter_wave') {
             // NEW SKILL 3: 3 diverging seismic fissure waves
             cb.onBossAudio?.('special', e.kind, true, e.pos);
@@ -1072,7 +1002,10 @@ export class EnemyManager {
               );
             }
             cb.onBossAudio?.('special', e.kind, true, e.pendingTarget);
-            applyAoeToTargets(tx, tz, rad * 0.7, dmg, e.kind === 'boss', dx, dz);
+            if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.7) {
+              this.tmpVec.set(dx, 0, dz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'orbital_laser') {
             // NEW SKILL 5: Sky-to-ground colossal beam pillar
             const tx = e.pendingTarget.x;
@@ -1083,7 +1016,10 @@ export class EnemyManager {
             this.vfx.spawnLightFlash(tx, ty + 3.5, tz, skColor, 12, 26, 0.45);
             cb.onBossAudio?.('ultimate', e.kind, true, e.pendingTarget);
             cb.onPlaySfx('thunder', e.pendingTarget);
-            applyAoeToTargets(tx, tz, rad * 0.78, dmg, e.kind === 'boss', targetPos.x - tx, targetPos.z - tz);
+            if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.78) {
+              this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'titan_charge') {
             // NEW SKILL 6: Massive unstoppable Boss bull/dragon rush
             const dirX = dx / Math.max(0.01, distToPlayer);
@@ -1094,7 +1030,10 @@ export class EnemyManager {
             this.vfx.spawnDebrisDust(e.pos.x, e.pos.y, e.pos.z, 6.0, 14);
             cb.onBossAudio?.('attack', e.kind, true, e.pos);
             cb.onPlaySfx('roar', e.pos);
-            applyAoeToTargets(e.pos.x, e.pos.z, e.attackRange + 5.0, dmg, e.kind === 'boss', dirX, dirZ);
+            if (distToPlayer < e.attackRange + 5.0) {
+              this.tmpVec.set(dirX, 0, dirZ);
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'frost_nova_ring') {
             // NEW SKILL 7: Double expanding frost rings
             this.vfx.spawnShockwave(e.pos.x, e.pos.y, e.pos.z, 0x7dd3fc, 1.2, rad, 0.65);
@@ -1102,7 +1041,10 @@ export class EnemyManager {
             this.vfx.spawnTimeFreezeDome(e.pos.x, e.pos.y, e.pos.z, rad * 0.75);
             cb.onBossAudio?.('special', e.kind, true, e.pos);
             cb.onPlaySfx('frost', e.pos);
-            applyAoeToTargets(e.pos.x, e.pos.z, rad * 0.92, dmg, e.kind === 'boss', dx, dz);
+            if (distToPlayer < rad * 0.92) {
+              this.tmpVec.set(dx, 0, dz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'blood_frenzy_roar') {
             // NEW SKILL 8: Sonic shockwave + Boss temporary rage boost
             this.vfx.spawnEnergyDome(e.pos.x, e.pos.y, e.pos.z, skColor, rad * 0.9, 0.75);
@@ -1110,7 +1052,10 @@ export class EnemyManager {
             e.attackCooldown = Math.max(0.25, e.attackCooldown * 0.6);
             cb.onBossAudio?.('awakening', e.kind, true, e.pos);
             cb.onPlaySfx('roar', e.pos);
-            applyAoeToTargets(e.pos.x, e.pos.z, rad * 0.95, dmg, e.kind === 'boss', dx, dz);
+            if (distToPlayer < rad * 0.95) {
+              this.tmpVec.set(dx, 0, dz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'sky_sword_rain') {
             // NEW SKILL 9: Rain of giant spirit blades over broad arena
             const tx = e.pendingTarget.x;
@@ -1121,7 +1066,10 @@ export class EnemyManager {
             this.vfx.spawnGroundCrack(tx, ty, tz, rad * 0.7, false);
             cb.onBossAudio?.('ultimate', e.kind, true, e.pendingTarget);
             cb.onPlaySfx('swing', e.pendingTarget);
-            applyAoeToTargets(tx, tz, rad * 0.85, dmg, e.kind === 'boss', targetPos.x - tx, targetPos.z - tz);
+            if (Math.hypot(playerPos.x - tx, playerPos.z - tz) < rad * 0.85) {
+              this.tmpVec.set(playerPos.x - tx, 0, playerPos.z - tz).normalize();
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
+            }
           } else if (e.pendingSkill === 'shadow_eclipse_bind') {
             // NEW SKILL 10: Dark eclipse orb fan + void dome
             this.vfx.spawnEnergyDome(e.pos.x, e.pos.y, e.pos.z, skColor, rad * 0.65, 0.7);
@@ -1141,12 +1089,9 @@ export class EnemyManager {
               );
             }
           } else {
-            if (distToPlayer <= e.attackRange + 4.2) {
+            if (distToPlayer <= e.attackRange + 3.6) {
               this.tmpVec.set(dx, 0, dz).normalize();
-              dealHitToTarget(targetId, dmg, this.tmpVec, e.kind === 'boss');
-              if (e.kind === 'boss') {
-                applyAoeToTargets(e.pos.x + Math.sin(e.yaw) * 4.5, e.pos.z + Math.cos(e.yaw) * 4.5, e.attackRange * 0.85, Math.round(dmg * 0.75), true, dx, dz);
-              }
+              cb.onDamagePlayer(dmg, this.tmpVec, e.kind === 'boss');
             }
           }
         }
